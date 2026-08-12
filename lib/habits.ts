@@ -1,5 +1,5 @@
 import type { Habit, NewHabitInput } from "@/types";
-import { saveHabit } from "./db";
+import { getHabit, saveHabit } from "./db";
 
 export const HABIT_NAME_MAX_LENGTH = 60;
 export const HABIT_DESCRIPTION_MAX_LENGTH = 200;
@@ -117,4 +117,56 @@ export async function createHabit(
 
   await saveHabit(habit);
   return habit;
+}
+
+/** Thrown by `updateHabit` when the habit to edit does not exist. */
+export class HabitNotFoundError extends Error {
+  constructor(id: string) {
+    super(`Habit "${id}" does not exist.`);
+    this.name = "HabitNotFoundError";
+  }
+}
+
+/**
+ * Validates and applies an edit to an existing habit.
+ *
+ * Immutable fields (`id`, `createdAt`) and the completion history are copied
+ * from the stored habit untouched; only the editable configuration fields are
+ * replaced. Editing a frequency or target never rewrites historical
+ * completions. Persistence goes through `saveHabit`.
+ */
+export async function updateHabit(
+  id: string,
+  input: NewHabitInput,
+): Promise<Habit> {
+  const errors = validateHabitInput(input);
+  if (Object.keys(errors).length > 0) {
+    throw new HabitValidationError(errors);
+  }
+
+  const existing = await getHabit(id);
+  if (!existing) {
+    throw new HabitNotFoundError(id);
+  }
+
+  const updated: Habit = {
+    id: existing.id,
+    createdAt: existing.createdAt,
+    name: input.name.trim(),
+    description: input.description?.trim() || undefined,
+    status: existing.status,
+    updatedAt: new Date().toISOString(),
+    frequency: input.frequency,
+    target:
+      input.target.kind === "numerical"
+        ? { ...input.target, unit: input.target.unit.trim() }
+        : input.target,
+    graceDays: input.graceDays,
+    icon: input.icon || undefined,
+    color: input.color,
+    completions: existing.completions,
+  };
+
+  await saveHabit(updated);
+  return updated;
 }

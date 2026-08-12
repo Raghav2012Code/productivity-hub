@@ -13,7 +13,9 @@ const {
 
 const {
   createHabit,
+  updateHabit,
   HabitValidationError,
+  HabitNotFoundError,
 } = await import("../lib/habits");
 
 function makeHabit(overrides: Partial<Habit> = {}): Habit {
@@ -127,11 +129,76 @@ async function main() {
     "invalid habits are never stored",
   );
 
+  // Update: records some history, edits the habit, and asserts the
+  // immutable fields plus completion history are preserved
+  await replaceCompletions(created.id, [
+    { id: "c1", date: "2026-01-01", value: 30, createdAt: "2026-01-01T09:00:00.000Z" },
+  ]);
+  const withHistory = await getHabit(created.id);
+  assert.equal(withHistory?.completions.length, 1, "test data records history");
+
+  const editInput: NewHabitInput = {
+    name: "Read 2 hours",
+    description: "Deep reading",
+    frequency: { kind: "everyDay" },
+    target: { kind: "numerical", amount: 120, unit: " min " },
+    graceDays: 0,
+    icon: "BookOpen",
+    color: "emerald",
+  };
+  const updated = await updateHabit(created.id, editInput);
+  assert.equal(updated.id, created.id, "edit keeps the same id");
+  assert.equal(updated.createdAt, created.createdAt, "edit keeps the creation timestamp");
+  assert.deepEqual(
+    updated.completions,
+    withHistory?.completions,
+    "edit preserves completion history",
+  );
+  assert.equal(updated.name, "Read 2 hours", "edit applies the new name");
+  assert.equal(updated.description, "Deep reading", "edit applies the description");
+  assert.equal(updated.graceDays, 0, "edit applies grace days");
+  assert.equal(updated.icon, "BookOpen", "edit applies the icon");
+  assert.equal(updated.target.kind, "numerical", "edit applies the new target");
+  if (updated.target.kind !== "numerical") throw new Error("unreachable");
+  assert.equal(updated.target.amount, 120, "edit applies the new amount");
+  assert.equal(updated.target.unit, "min", "edit trims the new unit");
+  assert.ok(updated.updatedAt >= created.updatedAt, "edit bumps updatedAt");
+  assert.deepEqual(await getHabit(created.id), updated, "edit persists to IndexedDB");
+
+  await assert.rejects(
+    () =>
+      updateHabit(created.id, {
+        name: "  ",
+        frequency: { kind: "everyDay" },
+        target: { kind: "binary" },
+        graceDays: 1,
+      }),
+    HabitValidationError,
+    "invalid edits are rejected",
+  );
+  assert.deepEqual(
+    await getHabit(created.id),
+    updated,
+    "a rejected edit leaves the stored habit unchanged",
+  );
+
+  await assert.rejects(
+    () =>
+      updateHabit("missing-id", {
+        name: "Something",
+        frequency: { kind: "everyDay" },
+        target: { kind: "binary" },
+        graceDays: 1,
+      }),
+    HabitNotFoundError,
+    "editing a nonexistent habit fails safely",
+  );
+
   await clearHabits();
   assert.deepEqual(await getAllHabits(), [], "clear wipes all habits");
 
   console.log(
-    "✓ persistence verified: CRUD, completions, errors, SSR guard, habit creation & validation",
+    "✓ persistence verified: CRUD, completions, errors, SSR guard, habit create/edit & validation",
   );
 }
 

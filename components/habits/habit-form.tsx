@@ -1,8 +1,10 @@
 "use client"
 
 import { useState } from "react"
+import Link from "next/link"
 import { CheckCircle2 } from "lucide-react"
 import type {
+  Habit,
   HabitColor,
   HabitFrequency,
   HabitTarget,
@@ -23,7 +25,9 @@ import {
 import { Separator } from "@/components/ui/separator"
 import {
   createHabit,
+  updateHabit,
   validateHabitInput,
+  HabitNotFoundError,
   type HabitInputErrors,
 } from "@/lib/habits"
 import {
@@ -39,23 +43,45 @@ import {
 
 const DEFAULT_GRACE: "0" | "1" = "1"
 
-export function HabitForm() {
-  const [name, setName] = useState("")
-  const [description, setDescription] = useState("")
-  const [frequencyKind, setFrequencyKind] = useState<FrequencyKind>("everyDay")
-  const [weekdays, setWeekdays] = useState<Weekday[]>([])
-  const [timesPerWeek, setTimesPerWeek] = useState("3")
-  const [targetKind, setTargetKind] = useState<TargetKind>("binary")
-  const [amount, setAmount] = useState("")
-  const [unit, setUnit] = useState("")
-  const [graceDays, setGraceDays] = useState<"0" | "1">(DEFAULT_GRACE)
-  const [color, setColor] = useState<HabitColor>()
-  const [icon, setIcon] = useState<string>()
+interface HabitFormProps {
+  /** When provided the form edits this habit; otherwise it creates a new one. */
+  habit?: Habit
+}
+
+export function HabitForm({ habit }: HabitFormProps) {
+  const [name, setName] = useState(habit?.name ?? "")
+  const [description, setDescription] = useState(habit?.description ?? "")
+  const [frequencyKind, setFrequencyKind] = useState<FrequencyKind>(
+    habit?.frequency.kind ?? "everyDay"
+  )
+  const [weekdays, setWeekdays] = useState<Weekday[]>(
+    habit?.frequency.kind === "weekdays" ? habit.frequency.weekdays : []
+  )
+  const [timesPerWeek, setTimesPerWeek] = useState(
+    habit?.frequency.kind === "timesPerWeek"
+      ? String(habit.frequency.count)
+      : "3"
+  )
+  const [targetKind, setTargetKind] = useState<TargetKind>(
+    habit?.target.kind ?? "binary"
+  )
+  const [amount, setAmount] = useState(
+    habit?.target.kind === "numerical" ? String(habit.target.amount) : ""
+  )
+  const [unit, setUnit] = useState(
+    habit?.target.kind === "numerical" ? habit.target.unit : ""
+  )
+  const [graceDays, setGraceDays] = useState<"0" | "1">(
+    habit ? (String(habit.graceDays) as "0" | "1") : DEFAULT_GRACE
+  )
+  const [color, setColor] = useState<HabitColor | undefined>(habit?.color)
+  const [icon, setIcon] = useState<string | undefined>(habit?.icon)
 
   const [errors, setErrors] = useState<HabitInputErrors>({})
   const [submitting, setSubmitting] = useState(false)
   const [submitError, setSubmitError] = useState<string>()
   const [created, setCreated] = useState(false)
+  const [saved, setSaved] = useState(false)
 
   function toggleWeekday(weekday: Weekday) {
     setWeekdays((current) =>
@@ -110,18 +136,28 @@ export function HabitForm() {
     setErrors(validation)
     setSubmitError(undefined)
     setCreated(false)
+    setSaved(false)
     if (Object.keys(validation).length > 0) {
       return
     }
 
     setSubmitting(true)
-    createHabit(input)
-      .then(() => setCreated(true))
-      .catch(() =>
+    const promise = habit ? updateHabit(habit.id, input) : createHabit(input)
+    promise
+      .then(() => {
+        if (habit) {
+          setSaved(true)
+        } else {
+          setCreated(true)
+        }
+      })
+      .catch((error) => {
         setSubmitError(
-          "Something went wrong saving your habit. Please try again."
+          error instanceof HabitNotFoundError
+            ? "This habit no longer exists on this device."
+            : "Something went wrong saving your habit. Please try again."
         )
-      )
+      })
       .finally(() => setSubmitting(false))
   }
 
@@ -149,6 +185,25 @@ export function HabitForm() {
             className="mt-2"
           >
             Create another habit
+          </Button>
+        </CardContent>
+      </Card>
+    )
+  }
+
+  if (saved) {
+    return (
+      <Card size="sm" className="mt-6">
+        <CardContent className="flex flex-wrap items-center justify-between gap-3 py-6">
+          <p className="flex items-center gap-2 text-sm font-medium">
+            <CheckCircle2 className="size-5 text-emerald-600" />
+            Changes saved
+          </p>
+          <Button
+            variant="outline"
+            render={<Link href="/" />}
+          >
+            Back to home
           </Button>
         </CardContent>
       </Card>
@@ -274,7 +329,11 @@ export function HabitForm() {
             {HABIT_ICONS.length} icons · {HABIT_COLORS.length} colors
           </p>
           <Button type="submit" size="lg" disabled={submitting}>
-            {submitting ? "Saving…" : "Create habit"}
+            {submitting
+              ? "Saving…"
+              : habit
+                ? "Save changes"
+                : "Create habit"}
           </Button>
         </CardFooter>
       </Card>
