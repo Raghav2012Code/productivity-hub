@@ -1,5 +1,9 @@
 import type { Habit, NewHabitInput } from "@/types";
-import { getHabit, saveHabit } from "./db";
+import {
+  deleteHabit as removeHabitRecord,
+  getHabit,
+  saveHabit,
+} from "./db";
 
 export const HABIT_NAME_MAX_LENGTH = 60;
 export const HABIT_DESCRIPTION_MAX_LENGTH = 200;
@@ -169,4 +173,60 @@ export async function updateHabit(
 
   await saveHabit(updated);
   return updated;
+}
+
+/**
+ * Archives a habit: tracking stops, but the record, configuration, and
+ * completion history are preserved. No-op (returns the stored habit) when
+ * already archived.
+ */
+export async function archiveHabit(id: string): Promise<Habit> {
+  const habit = await getHabit(id);
+  if (!habit) {
+    throw new HabitNotFoundError(id);
+  }
+  if (habit.status === "archived") {
+    return habit;
+  }
+  const updated: Habit = {
+    ...habit,
+    status: "archived",
+    updatedAt: new Date().toISOString(),
+  };
+  await saveHabit(updated);
+  return updated;
+}
+
+/**
+ * Restores an archived habit back to active. Preserves configuration and
+ * completion history. No-op (returns the stored habit) when already active.
+ */
+export async function restoreHabit(id: string): Promise<Habit> {
+  const habit = await getHabit(id);
+  if (!habit) {
+    throw new HabitNotFoundError(id);
+  }
+  if (habit.status === "active") {
+    return habit;
+  }
+  const updated: Habit = {
+    ...habit,
+    status: "active",
+    updatedAt: new Date().toISOString(),
+  };
+  await saveHabit(updated);
+  return updated;
+}
+
+/**
+ * Permanently deletes a habit and everything stored with it (completion
+ * history is nested in the record, so it is removed too). This is
+ * destructive and cannot be undone — callers must confirm first.
+ */
+export async function deleteHabit(id: string): Promise<void> {
+  const habit = await getHabit(id);
+  if (!habit) {
+    throw new HabitNotFoundError(id);
+  }
+  await removeHabitRecord(id);
 }

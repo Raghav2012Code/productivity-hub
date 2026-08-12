@@ -14,6 +14,9 @@ const {
 const {
   createHabit,
   updateHabit,
+  archiveHabit,
+  restoreHabit,
+  deleteHabit: deleteHabitDomain,
   HabitValidationError,
   HabitNotFoundError,
 } = await import("../lib/habits");
@@ -194,11 +197,77 @@ async function main() {
     "editing a nonexistent habit fails safely",
   );
 
+  // Lifecycle: archive → restore → delete
+  const lifecycle = await createHabit({
+    name: "Meditate",
+    frequency: { kind: "timesPerWeek", count: 5 },
+    target: { kind: "binary" },
+    graceDays: 1,
+  });
+  await replaceCompletions(lifecycle.id, [
+    {
+      id: "c2",
+      date: "2026-02-01",
+      value: 1,
+      createdAt: "2026-02-01T09:00:00.000Z",
+    },
+  ]);
+  const lifecycleBefore = await getHabit(lifecycle.id);
+  assert.equal(lifecycleBefore?.completions.length, 1, "lifecycle test data has history");
+
+  const archived = await archiveHabit(lifecycle.id);
+  assert.equal(archived.status, "archived", "archiving sets status to archived");
+  assert.equal(archived.id, lifecycle.id, "archiving keeps the id");
+  assert.equal(archived.createdAt, lifecycle.createdAt, "archiving keeps createdAt");
+  assert.deepEqual(
+    archived.completions,
+    lifecycleBefore?.completions,
+    "archiving preserves completion history",
+  );
+  assert.ok(archived.updatedAt >= lifecycle.updatedAt, "archiving bumps updatedAt");
+
+  const restored = await restoreHabit(lifecycle.id);
+  assert.equal(restored.status, "active", "restoring sets status back to active");
+  assert.equal(restored.id, lifecycle.id, "restoring keeps the id");
+  assert.equal(restored.createdAt, lifecycle.createdAt, "restoring keeps createdAt");
+  assert.deepEqual(
+    restored.completions,
+    lifecycleBefore?.completions,
+    "restoring preserves completion history",
+  );
+
+  await deleteHabitDomain(lifecycle.id);
+  assert.equal(
+    await getHabit(lifecycle.id),
+    undefined,
+    "deleting removes the habit (an empty database is not required to return undefined)",
+  );
+  assert.ok(
+    !(await getAllHabits()).some((habit) => habit.id === lifecycle.id),
+    "deleted habit is absent from getAllHabits",
+  );
+
+  await assert.rejects(
+    () => archiveHabit("missing-lifecycle"),
+    HabitNotFoundError,
+    "archiving a nonexistent habit fails safely",
+  );
+  await assert.rejects(
+    () => restoreHabit("missing-lifecycle"),
+    HabitNotFoundError,
+    "restoring a nonexistent habit fails safely",
+  );
+  await assert.rejects(
+    () => deleteHabitDomain("missing-lifecycle"),
+    HabitNotFoundError,
+    "deleting a nonexistent habit fails safely",
+  );
+
   await clearHabits();
   assert.deepEqual(await getAllHabits(), [], "clear wipes all habits");
 
   console.log(
-    "✓ persistence verified: CRUD, completions, errors, SSR guard, habit create/edit & validation",
+    "✓ persistence verified: CRUD, completions, errors, SSR guard, habit create/edit/lifecycle & validation",
   );
 }
 
