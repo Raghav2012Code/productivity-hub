@@ -81,6 +81,7 @@ A polished, student-focused productivity web app. Planned features: habit tracki
 ## 12. Testing expectations
 - No test framework is installed. Do not add one unless explicitly requested.
 - After changes, verify with `npm run lint`, `npm run typecheck`, and `npm run build`.
+- Persistence logic can be smoke-tested with `npm run verify:persistence` (tsx + fake-indexeddb; not a test framework).
 - Keep logic in `lib/` so it is easily testable later without heavy React harnesses.
 
 ## 13. Security principles

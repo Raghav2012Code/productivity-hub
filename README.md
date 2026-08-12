@@ -55,6 +55,7 @@ Useful commands:
 npm run lint       # ESLint
 npm run typecheck  # TypeScript (tsc --noEmit)
 npm run build      # production build
+npm run verify:persistence  # smoke-test the IndexedDB persistence layer
 ```
 
 ## Project structure
