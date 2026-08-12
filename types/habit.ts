@@ -51,6 +51,32 @@ export interface HabitCompletion {
   createdAt: string;
 }
 
+/** Curated visual-metadata palette shared by the habit UI. */
+export type HabitColor =
+  | "rose"
+  | "amber"
+  | "emerald"
+  | "sky"
+  | "violet"
+  | "neutral";
+
+/**
+ * Raw input for creating a habit. The form collects this shape and hands it
+ * to `createHabit`; the repository is responsible for final normalization
+ * (trimming, timestamps, id) and persistence.
+ */
+export interface NewHabitInput {
+  name: string;
+  description?: string;
+  frequency: HabitFrequency;
+  target: HabitTarget;
+  graceDays: 0 | 1;
+  /** Optional Lucide icon name, used by the UI when rendering. */
+  icon?: string;
+  /** Optional color identifier, used by the UI when rendering. */
+  color?: HabitColor;
+}
+
 /**
  * A habit: the source-of-truth domain model.
  *
@@ -76,8 +102,8 @@ export interface Habit {
   graceDays: 0 | 1;
   /** Optional Lucide icon name, used by the UI when rendering. */
   icon?: string;
-  /** Optional color token, used by the UI when rendering. */
-  color?: string;
+  /** Optional color identifier, used by the UI when rendering. */
+  color?: HabitColor;
   /** Completion history — source of truth for all streak statistics. */
   completions: HabitCompletion[];
 }

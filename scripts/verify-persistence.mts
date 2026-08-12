@@ -1,6 +1,6 @@
 import "fake-indexeddb/auto";
 import assert from "node:assert/strict";
-import type { Habit } from "../types";
+import type { Habit, NewHabitInput } from "../types";
 
 const {
   getAllHabits,
@@ -10,6 +10,11 @@ const {
   clearHabits,
   replaceCompletions,
 } = await import("../lib/db/index");
+
+const {
+  createHabit,
+  HabitValidationError,
+} = await import("../lib/habits");
 
 function makeHabit(overrides: Partial<Habit> = {}): Habit {
   return {
@@ -74,9 +79,60 @@ async function main() {
   }
 
   await clearHabits();
+
+  // Creation: valid input persists a well-formed habit through the repository
+  const created = await createHabit({
+    name: "  Read books  ",
+    frequency: { kind: "weekdays", weekdays: ["mon", "wed", "fri"] },
+    target: { kind: "numerical", amount: 30, unit: " min " },
+    graceDays: 1,
+  });
+  assert.equal(created.name, "Read books", "creates a trimmed habit name");
+  assert.equal(created.status, "active", "creates habits as active");
+  assert.equal(created.target.kind, "numerical", "keeps the selected target");
+  if (created.target.kind !== "numerical") throw new Error("unreachable");
+  assert.equal(created.target.unit, "min", "trims the stored unit");
+  assert.deepEqual(created.completions, [], "initializes an empty completion history");
+  assert.ok(created.id, "generates a habit id");
+  assert.ok(created.createdAt && created.updatedAt, "sets creation timestamps");
+  assert.deepEqual(
+    await getHabit(created.id),
+    created,
+    "persists the created habit in IndexedDB",
+  );
+
+  // Validation: malformed input is rejected and never persisted
+  const invalidInputs: Array<() => NewHabitInput> = [
+    () => ({ name: "", frequency: { kind: "everyDay" }, target: { kind: "binary" }, graceDays: 1 }),
+    () => ({ name: "   ", frequency: { kind: "everyDay" }, target: { kind: "binary" }, graceDays: 1 }),
+    () => ({ name: "Habit", frequency: { kind: "weekdays", weekdays: [] }, target: { kind: "binary" }, graceDays: 1 }),
+    () => ({ name: "Habit", frequency: { kind: "timesPerWeek", count: 0 }, target: { kind: "binary" }, graceDays: 1 }),
+    () => ({ name: "Habit", frequency: { kind: "timesPerWeek", count: 8 }, target: { kind: "binary" }, graceDays: 1 }),
+    () => ({ name: "Habit", frequency: { kind: "timesPerWeek", count: 3.5 }, target: { kind: "binary" }, graceDays: 1 }),
+    () => ({ name: "Habit", frequency: { kind: "everyDay" }, target: { kind: "numerical", amount: 0, unit: "min" }, graceDays: 1 }),
+    () => ({ name: "Habit", frequency: { kind: "everyDay" }, target: { kind: "numerical", amount: -5, unit: "min" }, graceDays: 1 }),
+    () => ({ name: "Habit", frequency: { kind: "everyDay" }, target: { kind: "numerical", amount: 30, unit: "" }, graceDays: 1 }),
+  ] as const;
+  for (const makeInput of invalidInputs) {
+    const input = makeInput();
+    await assert.rejects(
+      () => createHabit(input),
+      HabitValidationError,
+      "createHabit rejects invalid input",
+    );
+  }
+  assert.equal(
+    (await getAllHabits()).every((habit) => habit.name !== "   "),
+    true,
+    "invalid habits are never stored",
+  );
+
+  await clearHabits();
   assert.deepEqual(await getAllHabits(), [], "clear wipes all habits");
 
-  console.log("✓ persistence verified: CRUD, completions, errors, SSR guard");
+  console.log(
+    "✓ persistence verified: CRUD, completions, errors, SSR guard, habit creation & validation",
+  );
 }
 
 main().catch((error) => {
