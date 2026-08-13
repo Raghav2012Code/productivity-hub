@@ -48,7 +48,7 @@ function makeHabit(overrides: Partial<Habit> = {}): Habit {
     updatedAt: "2026-01-01T08:00:00.000Z",
     frequency: { kind: "everyDay" },
     target: { kind: "numerical", amount: 30, unit: "min" },
-    graceDays: 1,
+    graceDays: 0,
     completions: [],
     ...overrides,
   };
@@ -790,11 +790,200 @@ async function main() {
     "longest is preserved even when later dates pass (no archive timestamp)",
   );
 
+  // Streaks — grace days (Step 1.9)
+  // Baseline fixtures above all use makeHabit's graceDays: 0 default, proving
+  // graceDays = 0 reproduces the strict Step 1.8 results.
+  assert.deepEqual(
+    getHabitStreakStats(makeHabit({ graceDays: 0, frequency: binaryFreq, target: binaryTarget, completions: [completion("2026-08-10"), completion("2026-08-11"), completion("2026-08-14")] }), "2026-08-14"),
+    { current: 1, longest: 2 },
+    "1. graceDays = 0 reproduces strict Step 1.8 results",
+  );
+
+  // Grace — every day
+  const graceOneMiss = makeHabit({ graceDays: 1, frequency: binaryFreq, target: binaryTarget, completions: [completion("2026-08-10"), completion("2026-08-11"), completion("2026-08-13")] });
+  assert.deepEqual(
+    getHabitStreakStats(graceOneMiss, "2026-08-13"),
+    { current: 4, longest: 4 },
+    "2. one missed day with grace preserves the streak",
+  );
+  assert.equal(graceOneMiss.completions.length, 3, "5. grace does not add a completion record");
+  assert.equal(
+    graceOneMiss.completions.some((c) => c.date === "2026-08-12"),
+    false,
+    "6. grace does not create a record for the covered miss",
+  );
+
+  const graceTwoMisses = makeHabit({ graceDays: 1, frequency: binaryFreq, target: binaryTarget, completions: [completion("2026-08-10"), completion("2026-08-11"), completion("2026-08-14")] });
+  assert.deepEqual(
+    getHabitStreakStats(graceTwoMisses, "2026-08-14"),
+    { current: 1, longest: 2 },
+    "3. two consecutive misses with one grace break the streak",
+  );
+
+  const graceSeparated = makeHabit({ graceDays: 1, frequency: binaryFreq, target: binaryTarget, completions: [completion("2026-08-10"), completion("2026-08-12"), completion("2026-08-13"), completion("2026-08-16")] });
+  assert.deepEqual(
+    getHabitStreakStats(graceSeparated, "2026-08-16"),
+    { current: 1, longest: 4 },
+    "4. two separated misses: the first is covered, the second breaks the run",
+  );
+
+  const graceNumerical = makeHabit({ graceDays: 1, frequency: binaryFreq, target: sixtyMin, completions: [completion("2026-08-10", 60), completion("2026-08-11", 30), completion("2026-08-12", 60)] });
+  assert.deepEqual(
+    getHabitStreakStats(graceNumerical, "2026-08-12"),
+    { current: 3, longest: 3 },
+    "7. a below-target day can consume grace (stored value unchanged)",
+  );
+  assert.equal(
+    graceNumerical.completions.find((c) => c.date === "2026-08-11")?.value,
+    30,
+    "a grace-covered below-target log keeps its original value",
+  );
+
+  const graceAbove = makeHabit({ graceDays: 1, frequency: binaryFreq, target: sixtyMin, completions: [completion("2026-08-10", 60), completion("2026-08-11", 75)] });
+  assert.deepEqual(
+    getHabitStreakStats(graceAbove, "2026-08-11"),
+    { current: 2, longest: 2 },
+    "8. at/above-target logs remain successful",
+  );
+
+  // Grace — specific weekdays (Mon/Wed/Fri)
+  const graceMWF = makeHabit({ graceDays: 1, frequency: mwf, target: binaryTarget, completions: [completion("2026-08-10"), completion("2026-08-14")] });
+  assert.deepEqual(
+    getHabitStreakStats(graceMWF, "2026-08-14"),
+    { current: 3, longest: 3 },
+    "9. a missed scheduled weekday can use grace",
+  );
+  assert.deepEqual(
+    getHabitStreakStats(graceMWF, "2026-08-16"),
+    { current: 3, longest: 3 },
+    "10. unscheduled days never consume grace",
+  );
+  assert.equal(
+    graceMWF.completions.some((c) => c.date === "2026-08-12"),
+    false,
+    "12. a grace-covered missed weekday stays absent from completion history",
+  );
+
+  const graceMWFTwoMissed = makeHabit({ graceDays: 1, frequency: mwf, target: binaryTarget, completions: [completion("2026-08-10"), completion("2026-08-17")] });
+  assert.deepEqual(
+    getHabitStreakStats(graceMWFTwoMissed, "2026-08-17"),
+    { current: 1, longest: 1 },
+    "11. two missed scheduled periods exceed one grace",
+  );
+
+  // Grace — times per week (quota is never lowered)
+  const graceWeakWeek = makeHabit({ graceDays: 1, frequency: threePerWeek, target: binaryTarget, completions: [completion("2026-08-17"), completion("2026-08-19")] });
+  assert.deepEqual(
+    getHabitStreakStats(graceWeakWeek, "2026-08-24"),
+    { current: 0, longest: 0 },
+    "13/14/16. a two-success week still fails with grace; quota is never lowered to 2",
+  );
+  const graceFullWeek = makeHabit({ graceDays: 1, frequency: threePerWeek, target: binaryTarget, completions: [completion("2026-08-17"), completion("2026-08-19"), completion("2026-08-21")] });
+  assert.deepEqual(
+    getHabitStreakStats(graceFullWeek, "2026-08-21"),
+    { current: 1, longest: 1 },
+    "15. three successful completions succeed normally with grace",
+  );
+
+  const weeklyGraceCompletions = [
+    completion("2026-08-03"), completion("2026-08-05"), completion("2026-08-07"),
+    completion("2026-08-12"), completion("2026-08-14"),
+    completion("2026-08-17"), completion("2026-08-19"), completion("2026-08-21"),
+  ];
+  assert.deepEqual(
+    getHabitStreakStats(makeHabit({ graceDays: 1, frequency: threePerWeek, target: binaryTarget, completions: weeklyGraceCompletions }), "2026-08-21"),
+    { current: 3, longest: 3 },
+    "17. a missed week between two successful weeks is covered by grace",
+  );
+  assert.deepEqual(
+    getHabitStreakStats(makeHabit({ graceDays: 0, frequency: threePerWeek, target: binaryTarget, completions: weeklyGraceCompletions }), "2026-08-21"),
+    { current: 1, longest: 1 },
+    "17b. the same history without grace breaks at the missed week",
+  );
+
+  const gracePendingWeek = makeHabit({ graceDays: 1, frequency: threePerWeek, target: binaryTarget, completions: [completion("2026-08-10"), completion("2026-08-11")] });
+  assert.deepEqual(
+    getHabitStreakStats(gracePendingWeek, "2026-08-12"),
+    { current: 0, longest: 0 },
+    "18. an in-progress week stays pending and never consumes grace",
+  );
+
+  // Grace — current streak, future dates
+  const graceTodayPending = makeHabit({ graceDays: 1, frequency: binaryFreq, target: binaryTarget, completions: [completion("2026-08-10"), completion("2026-08-11")] });
+  assert.deepEqual(
+    getHabitStreakStats(graceTodayPending, "2026-08-12"),
+    { current: 2, longest: 2 },
+    "19. today pending neither breaks the streak nor consumes grace",
+  );
+  const graceFuture = makeHabit({ graceDays: 1, frequency: binaryFreq, target: binaryTarget, completions: [completion("2026-08-10"), completion("2026-08-12"), completion("2026-08-20"), completion("2026-08-21")] });
+  assert.deepEqual(
+    getHabitStreakStats(graceFuture, "2026-08-13"),
+    { current: 3, longest: 3 },
+    "20. future dates neither count nor consume grace",
+  );
+  const graceResolvedMiss = makeHabit({ graceDays: 1, frequency: binaryFreq, target: binaryTarget, completions: [completion("2026-08-10"), completion("2026-08-12")] });
+  assert.deepEqual(
+    getHabitStreakStats(graceResolvedMiss, "2026-08-12"),
+    { current: 3, longest: 3 },
+    "21. a resolved (past) missed period may consume grace",
+  );
+
+  // Grace — trailing misses after the latest success
+  assert.deepEqual(
+    getHabitStreakStats(makeHabit({ graceDays: 1, frequency: binaryFreq, target: binaryTarget, completions: [completion("2026-08-10"), completion("2026-08-11")] }), "2026-08-13"),
+    { current: 3, longest: 2 },
+    "21a. a single trailing miss stays within grace and extends current",
+  );
+  assert.deepEqual(
+    getHabitStreakStats(makeHabit({ graceDays: 1, frequency: binaryFreq, target: binaryTarget, completions: [completion("2026-08-10"), completion("2026-08-11")] }), "2026-08-14"),
+    { current: 0, longest: 2 },
+    "21b. two trailing misses exceed one grace and break current",
+  );
+  assert.deepEqual(
+    getHabitStreakStats(makeHabit({ graceDays: 0, frequency: binaryFreq, target: binaryTarget, completions: [completion("2026-08-10"), completion("2026-08-11")] }), "2026-08-13"),
+    { current: 0, longest: 2 },
+    "21c. with graceDays = 0 any trailing miss breaks current (strict baseline)",
+  );
+
+  // Grace — longest streak
+  const graceLongest = makeHabit({ graceDays: 1, frequency: binaryFreq, target: binaryTarget, completions: [completion("2026-08-10"), completion("2026-08-11"), completion("2026-08-13"), completion("2026-08-14")] });
+  assert.deepEqual(
+    getHabitStreakStats(graceLongest, "2026-08-14"),
+    { current: 5, longest: 5 },
+    "22. a grace-covered miss extends current and longest to 5",
+  );
+  assert.deepEqual(
+    getHabitStreakStats(makeHabit({ graceDays: 0, frequency: binaryFreq, target: binaryTarget, completions: [completion("2026-08-10"), completion("2026-08-11"), completion("2026-08-13"), completion("2026-08-14")] }), "2026-08-14"),
+    { current: 2, longest: 2 },
+    "22b. the same history without grace stays at 2",
+  );
+  const graceExceeded = makeHabit({ graceDays: 1, frequency: binaryFreq, target: binaryTarget, completions: [completion("2026-08-10"), completion("2026-08-11"), completion("2026-08-14"), completion("2026-08-15")] });
+  assert.deepEqual(
+    getHabitStreakStats(graceExceeded, "2026-08-15"),
+    { current: 2, longest: 2 },
+    "23. two consecutive misses exceed the grace allowance and cap longest",
+  );
+
+  // Grace — archived habits and integrity
+  const graceArchived = makeHabit({ status: "archived", graceDays: 1, frequency: binaryFreq, target: binaryTarget, completions: [completion("2026-08-10"), completion("2026-08-11"), completion("2026-08-13")] });
+  assert.deepEqual(
+    getHabitStreakStats(graceArchived, "2026-08-13"),
+    { current: 4, longest: 4 },
+    "24. archived habits keep grace-day behavior over their history",
+  );
+  assert.equal(graceArchived.completions.length, 3, "25. no completion records are invented for archived habits");
+  const gracePure = makeHabit({ graceDays: 1, frequency: binaryFreq, target: binaryTarget, completions: [completion("2026-08-10"), completion("2026-08-12"), completion("2026-08-13")] });
+  const graceHistoryBefore = JSON.stringify(gracePure.completions);
+  const graceFirstRun = getHabitStreakStats(gracePure, "2026-08-13");
+  const graceSecondRun = getHabitStreakStats(gracePure, "2026-08-13");
+  assert.equal(JSON.stringify(gracePure.completions), graceHistoryBefore, "26/27. grace leaves completion history and count unchanged");
+  assert.deepEqual(graceFirstRun, graceSecondRun, "28. repeated streak evaluation is deterministic");
+
   await clearHabits();
   assert.deepEqual(await getAllHabits(), [], "clear wipes all habits");
 
   console.log(
-    "✓ persistence verified: CRUD, completions, errors, SSR guard, habit create/edit/lifecycle & validation + completion behavior + scheduling + streak engine",
+    "✓ persistence verified: CRUD, completions, errors, SSR guard, habit create/edit/lifecycle & validation + completion behavior + scheduling + streak engine + grace days",
   );
 }
 
