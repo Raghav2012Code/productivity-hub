@@ -5,6 +5,7 @@ import { useParams } from "next/navigation"
 import { Pencil } from "lucide-react"
 import { useHabit } from "@/hooks/use-habit"
 import { HabitCompletionCard } from "@/components/habits/completion-card"
+import { HabitHistoryView } from "@/components/habits/history-view"
 import { Button } from "@/components/ui/button"
 
 export default function HabitPage() {
@@ -66,6 +67,7 @@ export default function HabitPage() {
         </Button>
       </header>
       <HabitCompletionCard habit={habit} className="mt-6" />
+      <HabitHistoryView habit={habit} className="mt-4" />
     </div>
   )
 }

@@ -1,6 +1,6 @@
 import type { Habit, HabitCompletion, HabitStreakStats } from "@/types";
 import {
-  formatLocalDateKey,
+  addDays,
   getWeekStart,
   isValidLocalDate,
   todayLocalDate,
@@ -66,12 +66,18 @@ function buildSuccessByDate(habit: Habit, today: string): Map<string, boolean> {
   return byDate;
 }
 
-/** `date` plus `days` days, as a `YYYY-MM-DD` string. */
-function addDays(date: string, days: number): string {
-  const [year, month, day] = date.split("-").map(Number);
-  const probe = new Date(year, month - 1, day);
-  probe.setDate(probe.getDate() + days);
-  return formatLocalDateKey(probe);
+/**
+ * Whether `date` counts as a successful period for `habit`, using the same
+ * rule as the streak engine: binary habits succeed with any completion record;
+ * numerical habits succeed only when the recorded value reaches the target.
+ * Pure and derived, like the streak engine it belongs to.
+ */
+export function isHabitSuccessfulOnDate(
+  habit: Habit,
+  date: string,
+): boolean {
+  const completion = habit.completions.find((entry) => entry.date === date);
+  return completion !== undefined && isCompletionSuccessful(completion, habit);
 }
 
 /**

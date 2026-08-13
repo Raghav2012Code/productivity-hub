@@ -10,7 +10,7 @@ import {
   isHabitScheduledForDate,
   getWeekCompletionCount,
 } from "../lib/schedule";
-import { getHabitStreakStats } from "../lib/streaks";
+import { getHabitStreakStats, isHabitSuccessfulOnDate } from "../lib/streaks";
 
 const {
   getAllHabits,
@@ -978,6 +978,12 @@ async function main() {
   const graceSecondRun = getHabitStreakStats(gracePure, "2026-08-13");
   assert.equal(JSON.stringify(gracePure.completions), graceHistoryBefore, "26/27. grace leaves completion history and count unchanged");
   assert.deepEqual(graceFirstRun, graceSecondRun, "28. repeated streak evaluation is deterministic");
+
+  // Per-date success rule (powers the history views)
+  assert.equal(isHabitSuccessfulOnDate(graceAbove, "2026-08-10"), true, "per-date success: at-target numerical log is successful");
+  assert.equal(isHabitSuccessfulOnDate(graceNumerical, "2026-08-11"), false, "per-date success: below-target log is not successful");
+  assert.equal(isHabitSuccessfulOnDate(graceMWF, "2026-08-11"), false, "per-date success: absent day is not successful");
+  assert.equal(isHabitSuccessfulOnDate(makeHabit({ graceDays: 0, frequency: binaryFreq, target: binaryTarget, completions: [completion("2026-08-10")] }), "2026-08-10"), true, "per-date success: binary log is successful");
 
   await clearHabits();
   assert.deepEqual(await getAllHabits(), [], "clear wipes all habits");

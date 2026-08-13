@@ -116,3 +116,34 @@ export function getWeekStart(date: string): string {
   probe.setDate(probe.getDate() - daysSinceMonday);
   return formatLocalDateKey(probe);
 }
+
+/** `date` plus `days` days, as a `YYYY-MM-DD` string. */
+export function addDays(date: string, days: number): string {
+  const probe = parseLocalDate(date);
+  probe.setDate(probe.getDate() + days);
+  return formatLocalDateKey(probe);
+}
+
+const FULL_MONTH_NAMES = [
+  "January",
+  "February",
+  "March",
+  "April",
+  "May",
+  "June",
+  "July",
+  "August",
+  "September",
+  "October",
+  "November",
+  "December",
+] as const;
+
+/**
+ * e.g. "August 2026" for a `YYYY-MM-DD` date in that month.
+ * Parses the parts numerically (never via `Date#parse`).
+ */
+export function formatLocalMonth(date: string): string {
+  const probe = parseLocalDate(date);
+  return `${FULL_MONTH_NAMES[probe.getMonth()]} ${probe.getFullYear()}`;
+}
