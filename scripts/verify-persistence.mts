@@ -1,7 +1,15 @@
 import "fake-indexeddb/auto";
 import assert from "node:assert/strict";
 import type { Habit, NewHabitInput } from "../types";
-import { todayLocalDate } from "../lib/dates";
+import {
+  todayLocalDate,
+  getLocalWeekday,
+  getWeekStart,
+} from "../lib/dates";
+import {
+  isHabitScheduledForDate,
+  getWeekCompletionCount,
+} from "../lib/schedule";
 
 const {
   getAllHabits,
@@ -446,11 +454,169 @@ async function main() {
     "binary toggle on a numerical habit fails safely",
   );
 
+  // Scheduling anchor: the 2026-08-10 week is Monday → Sunday
+  assert.equal(getLocalWeekday("2026-08-10"), "mon", "2026-08-10 is a Monday");
+  assert.equal(getLocalWeekday("2026-08-16"), "sun", "2026-08-16 is a Sunday");
+  assert.equal(getLocalWeekday("2026-08-17"), "mon", "2026-08-17 is the next Monday");
+
+  // Week boundaries: Monday → Sunday, then the next Monday starts a new week
+  assert.equal(getWeekStart("2026-08-10"), "2026-08-10", "a Monday starts its own week");
+  assert.equal(getWeekStart("2026-08-16"), "2026-08-10", "a Sunday belongs to the same week");
+  assert.equal(getWeekStart("2026-08-17"), "2026-08-17", "the following Monday starts the next week");
+  assert.equal(getWeekStart("2026-08-12"), "2026-08-10", "a midweek date resolves to that week's Monday");
+  assert.equal(getWeekStart("2026-09-01"), "2026-08-31", "weeks cross month boundaries cleanly");
+  assert.equal(getWeekStart("2026-01-01"), "2025-12-29", "weeks cross year boundaries cleanly");
+
+  // Scheduling: every day
+  const everyDay = makeHabit({ frequency: { kind: "everyDay" } });
+  for (const date of ["2026-01-05", "2026-08-10", "2026-08-11", "2026-08-16", "2026-08-17"]) {
+    assert.equal(
+      isHabitScheduledForDate(everyDay, date),
+      true,
+      `every-day habit is scheduled on ${date}`,
+    );
+  }
+
+  // Scheduling: specific weekdays (Mon/Wed/Fri)
+  const weekdays = makeHabit({
+    frequency: { kind: "weekdays", weekdays: ["mon", "wed", "fri"] },
+  });
+  const scheduledByDay: Array<[string, boolean]> = [
+    ["2026-08-10", true], // Monday
+    ["2026-08-11", false], // Tuesday
+    ["2026-08-12", true], // Wednesday
+    ["2026-08-13", false], // Thursday
+    ["2026-08-14", true], // Friday
+    ["2026-08-15", false], // Saturday
+    ["2026-08-16", false], // Sunday
+  ];
+  for (const [date, expected] of scheduledByDay) {
+    assert.equal(
+      isHabitScheduledForDate(weekdays, date),
+      expected,
+      `Mon/Wed/Fri habit on ${date} is ${expected ? "scheduled" : "not scheduled"}`,
+    );
+  }
+
+  // Scheduling: times per week — a weekly quota, not fixed weekdays
+  const quota = makeHabit({
+    frequency: { kind: "timesPerWeek", count: 3 },
+  });
+  assert.equal(
+    isHabitScheduledForDate(quota, "2026-08-10"),
+    false,
+    "a times-per-week habit schedules no fixed day (quota, not weekdays list)",
+  );
+  assert.equal(quota.frequency.kind, "timesPerWeek", "quota habit keeps its frequency");
+  if (quota.frequency.kind !== "timesPerWeek") throw new Error("unreachable");
+  assert.equal(quota.frequency.count, 3, "weekly quota is 3");
+
+  const quotaQuota = makeHabit({
+    id: "quota-quota",
+    frequency: { kind: "timesPerWeek", count: 3 },
+    completions: [
+      { id: "q1", date: "2026-08-10", value: 1, createdAt: "2026-08-10T09:00:00.000Z" }, // Mon
+      { id: "q2", date: "2026-08-11", value: 1, createdAt: "2026-08-11T09:00:00.000Z" }, // Tue
+      { id: "q3", date: "2026-08-15", value: 1, createdAt: "2026-08-15T09:00:00.000Z" }, // Sat
+    ],
+  });
+  assert.equal(
+    getWeekCompletionCount(quotaQuota, "2026-08-10"),
+    3,
+    "Mon/Tue/Sat fully satisfies the 3-per-week quota",
+  );
+  const quotaQuotaAlt = makeHabit({
+    id: "quota-alt",
+    frequency: { kind: "timesPerWeek", count: 3 },
+    completions: [
+      { id: "q4", date: "2026-08-11", value: 1, createdAt: "2026-08-11T09:00:00.000Z" }, // Tue
+      { id: "q5", date: "2026-08-13", value: 1, createdAt: "2026-08-13T09:00:00.000Z" }, // Thu
+      { id: "q6", date: "2026-08-16", value: 1, createdAt: "2026-08-16T09:00:00.000Z" }, // Sun
+    ],
+  });
+  assert.equal(
+    getWeekCompletionCount(quotaQuotaAlt, "2026-08-10"),
+    3,
+    "arbitrary days (Tue/Thu/Sun) also satisfy the quota — no fixed weekdays assumed",
+  );
+
+  // Weekly count: completions outside the week belong elsewhere
+  const quotaWithNextWeek = makeHabit({
+    id: "quota-next",
+    frequency: { kind: "timesPerWeek", count: 3 },
+    completions: [
+      { id: "q7", date: "2026-08-10", value: 1, createdAt: "2026-08-10T09:00:00.000Z" }, // Mon, this week
+      { id: "q8", date: "2026-08-17", value: 1, createdAt: "2026-08-17T09:00:00.000Z" }, // Mon, next week
+      { id: "q9", date: "2026-08-18", value: 1, createdAt: "2026-08-18T09:00:00.000Z" }, // Tue, next week
+    ],
+  });
+  assert.equal(
+    getWeekCompletionCount(quotaWithNextWeek, "2026-08-16"),
+    1,
+    "a Sunday counts completions from Monday through Sunday of its week",
+  );
+  assert.equal(
+    getWeekCompletionCount(quotaWithNextWeek, "2026-08-17"),
+    2,
+    "the following Monday starts a fresh weekly count",
+  );
+
+  // Weekly count: numerical records count even below target; invalid dates skipped
+  const quotaNumerical = makeHabit({
+    id: "quota-numerical",
+    frequency: { kind: "timesPerWeek", count: 2 },
+    target: { kind: "numerical", amount: 60, unit: "min" },
+    completions: [
+      { id: "n1", date: "2026-08-10", value: 15, createdAt: "2026-08-10T09:00:00.000Z" },
+      { id: "n2", date: "2026-08-11", value: 20, createdAt: "2026-08-11T09:00:00.000Z" },
+      { id: "n3", date: "2026-02-30", value: 1, createdAt: "2026-08-12T09:00:00.000Z" },
+    ],
+  });
+  assert.equal(
+    getWeekCompletionCount(quotaNumerical, "2026-08-10"),
+    2,
+    "a numerical record counts for the weekly quota even below target; invalid dates are ignored",
+  );
+
+  // Scheduling on archived habits: pure reads, nothing mutates
+  const archivedScheduled = makeHabit({
+    id: "archived-scheduled",
+    status: "archived",
+    frequency: { kind: "everyDay" },
+  });
+  assert.equal(
+    isHabitScheduledForDate(archivedScheduled, "2026-08-10"),
+    true,
+    "scheduling still answers for archived habits without touching data",
+  );
+  assert.equal(
+    archivedScheduled.completions.length,
+    0,
+    "scheduling never mutates completion history",
+  );
+
+  // Invalid inputs
+  assert.equal(
+    isHabitScheduledForDate(everyDay, "2026-13-01"),
+    false,
+    "an impossible date is never scheduled",
+  );
+  assert.equal(
+    isHabitScheduledForDate(weekdays, "not-a-date"),
+    false,
+    "a malformed date is never scheduled",
+  );
+  assert.equal(
+    getWeekCompletionCount(quotaQuota, "2026-2-3"),
+    0,
+    "weekly count returns 0 for an invalid date",
+  );
+
   await clearHabits();
   assert.deepEqual(await getAllHabits(), [], "clear wipes all habits");
 
   console.log(
-    "✓ persistence verified: CRUD, completions, errors, SSR guard, habit create/edit/lifecycle & validation + completion behavior",
+    "✓ persistence verified: CRUD, completions, errors, SSR guard, habit create/edit/lifecycle & validation + completion behavior + scheduling",
   );
 }
 

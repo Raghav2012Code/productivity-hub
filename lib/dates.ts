@@ -5,15 +5,38 @@
  * shifting to tomorrow after `toISOString()`).
  */
 
+import type { Weekday } from "@/types";
+
 const LOCAL_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+
+/** ISO-weekday names ordered Monday → Sunday, index 0 = Monday. */
+const ISO_WEEKDAYS: Weekday[] = [
+  "mon",
+  "tue",
+  "wed",
+  "thu",
+  "fri",
+  "sat",
+  "sun",
+];
+
+/** Parses a `YYYY-MM-DD` string as a local midnight `Date`. Assumes validity. */
+function parseLocalDate(date: string): Date {
+  const [year, month, day] = date.split("-").map(Number);
+  return new Date(year, month - 1, day);
+}
+
+/** Formats a local `Date` back to a `YYYY-MM-DD` string. */
+function formatDateKey(date: Date): string {
+  const year = String(date.getFullYear());
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
 
 /** Today's date as a local `YYYY-MM-DD` string. */
 export function todayLocalDate(): string {
-  const now = new Date();
-  const year = String(now.getFullYear());
-  const month = String(now.getMonth() + 1).padStart(2, "0");
-  const day = String(now.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
+  return formatDateKey(new Date());
 }
 
 /**
@@ -65,7 +88,31 @@ const WEEKDAY_NAMES = [
  * stable across timezones. Callers are expected to pass valid local dates.
  */
 export function formatLocalDate(date: string): string {
-  const [year, month, day] = date.split("-").map(Number);
-  const probe = new Date(year, month - 1, day);
+  const probe = parseLocalDate(date);
   return `${WEEKDAY_NAMES[probe.getDay()]}, ${MONTH_NAMES[probe.getMonth()]} ${probe.getDate()}`;
+}
+
+/**
+ * The weekday name (`mon`–`sun`, ISO ordering) of a local `YYYY-MM-DD` date.
+ *
+ * `Date#getDay()` is indexed from Sunday (0 = Sun … 6 = Sat); this shifts it
+ * to an ISO week (0 = Mon … 6 = Sun) so callers never deal in `getDay()`
+ * numbers. Callers are expected to pass valid local dates.
+ */
+export function getLocalWeekday(date: string): Weekday {
+  const probe = parseLocalDate(date);
+  return ISO_WEEKDAYS[(probe.getDay() + 6) % 7];
+}
+
+/**
+ * The Monday that starts the calendar week containing `date`, as a
+ * `YYYY-MM-DD` string. Weeks run Monday → Sunday and are never
+ * locale-dependent. A Sunday belongs to the same week as the preceding
+ * Monday; the following Monday begins the next week.
+ */
+export function getWeekStart(date: string): string {
+  const probe = parseLocalDate(date);
+  const daysSinceMonday = (probe.getDay() + 6) % 7;
+  probe.setDate(probe.getDate() - daysSinceMonday);
+  return formatDateKey(probe);
 }
