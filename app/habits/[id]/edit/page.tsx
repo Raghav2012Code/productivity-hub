@@ -1,39 +1,14 @@
 "use client"
 
-import { useEffect, useState } from "react"
 import Link from "next/link"
 import { useParams } from "next/navigation"
-import type { Habit } from "@/types"
-import { getHabit } from "@/lib/db"
+import { useHabit } from "@/hooks/use-habit"
 import { HabitForm } from "@/components/habits/habit-form"
 import { LifecycleActions } from "@/components/habits/lifecycle-actions"
 
-type LoadState = "loading" | "ready" | "missing"
-
 export default function EditHabitPage() {
   const { id } = useParams<{ id: string }>()
-  const [habit, setHabit] = useState<Habit>()
-  const [state, setState] = useState<LoadState>("loading")
-
-  useEffect(() => {
-    let cancelled = false
-    getHabit(id)
-      .then((found) => {
-        if (cancelled) return
-        if (found) {
-          setHabit(found)
-          setState("ready")
-        } else {
-          setState("missing")
-        }
-      })
-      .catch(() => {
-        if (!cancelled) setState("missing")
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [id])
+  const { habit, state, setHabit } = useHabit(id)
 
   if (state === "loading") {
     return (

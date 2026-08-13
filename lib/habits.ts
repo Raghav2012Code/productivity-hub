@@ -1,4 +1,5 @@
-import type { Habit, NewHabitInput } from "@/types";
+import type { Habit, HabitCompletion, NewHabitInput } from "@/types";
+import { isValidLocalDate } from "./dates";
 import {
   deleteHabit as removeHabitRecord,
   getHabit,
@@ -229,4 +230,182 @@ export async function deleteHabit(id: string): Promise<void> {
     throw new HabitNotFoundError(id);
   }
   await removeHabitRecord(id);
+}
+
+/** Thrown when a completion operation targets an archived habit. */
+export class HabitArchivedError extends Error {
+  constructor(id: string) {
+    super(`Habit "${id}" is archived and cannot accept new completions.`);
+    this.name = "HabitArchivedError";
+  }
+}
+
+/** Thrown when a completion date is not a valid `YYYY-MM-DD` calendar date. */
+export class HabitInvalidDateError extends Error {
+  constructor(date: string) {
+    super(`"${date}" is not a valid completion date.`);
+    this.name = "HabitInvalidDateError";
+  }
+}
+
+/** Thrown when a numerical completion value is not finite or is <= 0. */
+export class HabitInvalidValueError extends Error {
+  constructor() {
+    super("A completion value must be a finite number greater than 0.");
+    this.name = "HabitInvalidValueError";
+  }
+}
+
+/** Thrown when a binary-only operation targets a numerical habit. */
+export class HabitToggleError extends Error {
+  constructor(id: string) {
+    super(`Habit "${id}" has a numerical target and cannot be toggled.`);
+    this.name = "HabitToggleError";
+  }
+}
+
+/**
+ * Returns the completion recorded for `date` on a habit, or `undefined` when
+ * the habit has none for that date (including when the habit does not exist).
+ */
+export async function getHabitCompletionForDate(
+  id: string,
+  date: string,
+): Promise<HabitCompletion | undefined> {
+  if (!isValidLocalDate(date)) {
+    throw new HabitInvalidDateError(date);
+  }
+  const habit = await getHabit(id);
+  return habit?.completions.find((completion) => completion.date === date);
+}
+
+/**
+ * Sets the completion for a single calendar date, replacing any existing
+ * record for that date (never appending a duplicate).
+ *
+ * - Binary habits always store `value = 1`; the passed value is normalized.
+ * - Numerical habits store the value as given (no capping at the target) after
+ *   rejecting non-finite and non-positive values.
+ *
+ * Rejects archived habits and preserves every other completion record.
+ */
+export async function setHabitCompletion(
+  id: string,
+  date: string,
+  value: number,
+): Promise<Habit> {
+  const habit = await getHabit(id);
+  if (!habit) {
+    throw new HabitNotFoundError(id);
+  }
+  if (habit.status === "archived") {
+    throw new HabitArchivedError(id);
+  }
+  if (!isValidLocalDate(date)) {
+    throw new HabitInvalidDateError(date);
+  }
+  if (habit.target.kind === "numerical") {
+    if (!Number.isFinite(value) || value <= 0) {
+      throw new HabitInvalidValueError();
+    }
+  }
+
+  const storedValue = habit.target.kind === "binary" ? 1 : value;
+  const updated = upsertCompletion(habit, date, storedValue);
+  await saveHabit(updated);
+  return updated;
+}
+
+/**
+ * Removes the completion for a single calendar date. Idempotent: a habit with
+ * no record for the date is returned unchanged without a write.
+ */
+export async function removeHabitCompletion(
+  id: string,
+  date: string,
+): Promise<Habit> {
+  const habit = await getHabit(id);
+  if (!habit) {
+    throw new HabitNotFoundError(id);
+  }
+  if (!isValidLocalDate(date)) {
+    throw new HabitInvalidDateError(date);
+  }
+  const updated = withoutCompletion(habit, date);
+  if (updated === habit) {
+    return habit;
+  }
+  await saveHabit(updated);
+  return updated;
+}
+
+/**
+ * Toggles a binary habit's completion for a single date: removes it when it
+ * exists, otherwise records a completion with value `1`. Rejects archived
+ * habits and habits with a numerical target.
+ */
+export async function toggleHabitCompletion(
+  id: string,
+  date: string,
+): Promise<Habit> {
+  const habit = await getHabit(id);
+  if (!habit) {
+    throw new HabitNotFoundError(id);
+  }
+  if (habit.status === "archived") {
+    throw new HabitArchivedError(id);
+  }
+  if (!isValidLocalDate(date)) {
+    throw new HabitInvalidDateError(date);
+  }
+  if (habit.target.kind !== "binary") {
+    throw new HabitToggleError(id);
+  }
+
+  const existing = habit.completions.find(
+    (completion) => completion.date === date,
+  );
+  const updated = existing
+    ? withoutCompletion(habit, date)
+    : upsertCompletion(habit, date, 1);
+  await saveHabit(updated);
+  return updated;
+}
+
+/**
+ * Adds or updates the completion for `date` inside the habit model. Existing
+ * records keep their `id` and `createdAt`; only the value changes.
+ */
+function upsertCompletion(
+  habit: Habit,
+  date: string,
+  value: number,
+): Habit {
+  const now = new Date().toISOString();
+  const existing = habit.completions.find(
+    (completion) => completion.date === date,
+  );
+  const completions = existing
+    ? habit.completions.map((completion) =>
+        completion.date === date ? { ...completion, value } : completion,
+      )
+    : [
+        ...habit.completions,
+        { id: crypto.randomUUID(), date, value, createdAt: now },
+      ];
+  return { ...habit, completions, updatedAt: now };
+}
+
+/**
+ * Returns the habit with the record for `date` filtered out. Returns the same
+ * reference (a no-op) when no record existed, so callers can skip the write.
+ */
+function withoutCompletion(habit: Habit, date: string): Habit {
+  const completions = habit.completions.filter(
+    (completion) => completion.date !== date,
+  );
+  if (completions.length === habit.completions.length) {
+    return habit;
+  }
+  return { ...habit, completions, updatedAt: new Date().toISOString() };
 }

@@ -1,6 +1,7 @@
 import "fake-indexeddb/auto";
 import assert from "node:assert/strict";
 import type { Habit, NewHabitInput } from "../types";
+import { todayLocalDate } from "../lib/dates";
 
 const {
   getAllHabits,
@@ -17,8 +18,16 @@ const {
   archiveHabit,
   restoreHabit,
   deleteHabit: deleteHabitDomain,
+  getHabitCompletionForDate,
+  setHabitCompletion,
+  removeHabitCompletion,
+  toggleHabitCompletion,
   HabitValidationError,
   HabitNotFoundError,
+  HabitArchivedError,
+  HabitInvalidDateError,
+  HabitInvalidValueError,
+  HabitToggleError,
 } = await import("../lib/habits");
 
 function makeHabit(overrides: Partial<Habit> = {}): Habit {
@@ -263,11 +272,185 @@ async function main() {
     "deleting a nonexistent habit fails safely",
   );
 
+  // Completion: binary habits — one record per date, value 1, idempotent
+  const binary = await createHabit({
+    name: "Read",
+    frequency: { kind: "everyDay" },
+    target: { kind: "binary" },
+    graceDays: 1,
+  });
+  const today = todayLocalDate();
+  assert.equal(
+    await getHabitCompletionForDate(binary.id, today),
+    undefined,
+    "a fresh binary habit has no completion today",
+  );
+  const doneToday = await setHabitCompletion(binary.id, today, 1);
+  assert.equal(doneToday.completions.length, 1, "completing today creates one record");
+  assert.equal(doneToday.completions[0].value, 1, "binary completion stores value 1");
+  assert.equal(doneToday.completions[0].date, today, "binary completion stores the local date");
+  await removeHabitCompletion(binary.id, today);
+  assert.equal(
+    await getHabitCompletionForDate(binary.id, today),
+    undefined,
+    "removing today's completion clears it",
+  );
+
+  const dayA = "2026-03-05";
+  const doneOnce = await setHabitCompletion(binary.id, dayA, 1);
+  assert.equal(doneOnce.completions.length, 1, "completing a binary habit creates exactly one record");
+  assert.equal(doneOnce.completions[0].value, 1, "binary completion stores value 1");
+  const doneTwice = await setHabitCompletion(binary.id, dayA, 999);
+  assert.equal(doneTwice.completions.length, 1, "re-setting the same date never creates a duplicate");
+  assert.equal(doneTwice.completions[0].value, 1, "binary value is always normalized to 1");
+
+  const toggledOff = await toggleHabitCompletion(binary.id, dayA);
+  assert.equal(toggledOff.completions.length, 0, "toggle removes an existing completion");
+  const toggledOn = await toggleHabitCompletion(binary.id, dayA);
+  assert.equal(toggledOn.completions.length, 1, "toggle re-adds a completion");
+  assert.equal(toggledOn.completions[0].value, 1, "toggle adds a binary completion with value 1");
+  const removed = await removeHabitCompletion(binary.id, dayA);
+  assert.equal(removed.completions.length, 0, "removing a completion clears it");
+
+  // Completion: numerical habits — value stored as-is, one record per date
+  const numerical = await createHabit({
+    name: "Study",
+    frequency: { kind: "everyDay" },
+    target: { kind: "numerical", amount: 60, unit: "min" },
+    graceDays: 0,
+  });
+  const dayB = "2026-03-06";
+  await setHabitCompletion(numerical.id, dayB, 45);
+  assert.equal(
+    (await getHabitCompletionForDate(numerical.id, dayB))?.value,
+    45,
+    "stores a below-target value without capping",
+  );
+  const updatedOnce = await setHabitCompletion(numerical.id, dayB, 50);
+  assert.equal(updatedOnce.completions.length, 1, "updating a value keeps exactly one record for the date");
+  assert.equal(updatedOnce.completions[0].value, 50, "updates the recorded value");
+  await setHabitCompletion(numerical.id, dayB, 60);
+  assert.equal(
+    (await getHabitCompletionForDate(numerical.id, dayB))?.value,
+    60,
+    "a value equal to the target is stored",
+  );
+  await setHabitCompletion(numerical.id, dayB, 75);
+  assert.equal(
+    (await getHabitCompletionForDate(numerical.id, dayB))?.value,
+    75,
+    "an above-target value is preserved, not capped",
+  );
+  for (const badValue of [0, -1, NaN, Infinity, -Infinity]) {
+    await assert.rejects(
+      () => setHabitCompletion(numerical.id, "2026-03-07", badValue),
+      HabitInvalidValueError,
+      "numerical completion rejects non-positive or non-finite values",
+    );
+  }
+  assert.equal(
+    await getHabitCompletionForDate(numerical.id, "2026-03-07"),
+    undefined,
+    "a rejected value never persists a completion",
+  );
+
+  // Data preservation: modifying one day leaves every other day intact
+  const dayC = "2026-03-08";
+  const dayD = "2026-03-09";
+  const byDate = (a: { date: string }, b: { date: string }) =>
+    a.date < b.date ? -1 : a.date > b.date ? 1 : 0;
+  await setHabitCompletion(numerical.id, dayC, 20);
+  const multiBefore = await setHabitCompletion(numerical.id, dayD, 30);
+  assert.equal(multiBefore.completions.length, 3, "three distinct dates each keep a record");
+  const multiAfter = await setHabitCompletion(numerical.id, dayD, 55);
+  assert.equal(
+    multiAfter.completions.find((c) => c.date === dayD)?.value,
+    55,
+    "modifying one date updates only that date",
+  );
+  assert.deepEqual(
+    multiAfter.completions
+      .filter((c) => c.date !== dayD)
+      .sort(byDate)
+      .map((c) => ({ date: c.date, value: c.value })),
+    multiBefore.completions
+      .filter((c) => c.date !== dayD)
+      .sort(byDate)
+      .map((c) => ({ date: c.date, value: c.value })),
+    "every other completion record is unchanged",
+  );
+
+  // Archived habits: reject new completions, preserve history, restore re-enables
+  const lifecycleCompletion = await createHabit({
+    name: "Meditate",
+    frequency: { kind: "everyDay" },
+    target: { kind: "binary" },
+    graceDays: 1,
+  });
+  await setHabitCompletion(lifecycleCompletion.id, "2026-04-01", 1);
+  const archivedBefore = await archiveHabit(lifecycleCompletion.id);
+  const historyBeforeArchive = archivedBefore.completions;
+  await assert.rejects(
+    () => setHabitCompletion(lifecycleCompletion.id, "2026-04-02", 1),
+    HabitArchivedError,
+    "completing an archived habit fails safely",
+  );
+  await assert.rejects(
+    () => toggleHabitCompletion(lifecycleCompletion.id, "2026-04-02"),
+    HabitArchivedError,
+    "toggling an archived habit fails safely",
+  );
+  assert.deepEqual(
+    (await getHabit(lifecycleCompletion.id))?.completions,
+    historyBeforeArchive,
+    "a rejected completion leaves the history unchanged",
+  );
+  await restoreHabit(lifecycleCompletion.id);
+  const restoredDone = await setHabitCompletion(lifecycleCompletion.id, "2026-04-02", 1);
+  assert.equal(restoredDone.completions.length, 2, "completion works again after restore");
+
+  // Invalid inputs: missing habit, bad date, bad value, wrong target kind
+  await assert.rejects(
+    () => setHabitCompletion("missing-completion-habit", "2026-04-03", 1),
+    HabitNotFoundError,
+    "completing a nonexistent habit fails safely",
+  );
+  await assert.rejects(
+    () => removeHabitCompletion("missing-completion-habit", "2026-04-03"),
+    HabitNotFoundError,
+    "removing a completion on a nonexistent habit fails safely",
+  );
+  await assert.rejects(
+    () => toggleHabitCompletion("missing-completion-habit", "2026-04-03"),
+    HabitNotFoundError,
+    "toggling a nonexistent habit fails safely",
+  );
+  await assert.rejects(
+    () => setHabitCompletion(binary.id, "2026-13-01", 1),
+    HabitInvalidDateError,
+    "completion rejects an impossible calendar date",
+  );
+  await assert.rejects(
+    () => setHabitCompletion(binary.id, "2026-2-3", 1),
+    HabitInvalidDateError,
+    "completion rejects a non-padded date",
+  );
+  await assert.rejects(
+    () => getHabitCompletionForDate(binary.id, "not-a-date"),
+    HabitInvalidDateError,
+    "completion reads reject an invalid date",
+  );
+  await assert.rejects(
+    () => toggleHabitCompletion(numerical.id, "2026-04-04"),
+    HabitToggleError,
+    "binary toggle on a numerical habit fails safely",
+  );
+
   await clearHabits();
   assert.deepEqual(await getAllHabits(), [], "clear wipes all habits");
 
   console.log(
-    "✓ persistence verified: CRUD, completions, errors, SSR guard, habit create/edit/lifecycle & validation",
+    "✓ persistence verified: CRUD, completions, errors, SSR guard, habit create/edit/lifecycle & validation + completion behavior",
   );
 }
 
