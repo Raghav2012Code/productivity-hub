@@ -26,8 +26,8 @@ function parseLocalDate(date: string): Date {
   return new Date(year, month - 1, day);
 }
 
-/** Formats a local `Date` back to a `YYYY-MM-DD` string. */
-function formatDateKey(date: Date): string {
+/** Formats a local `Date` as a `YYYY-MM-DD` string. */
+export function formatLocalDateKey(date: Date): string {
   const year = String(date.getFullYear());
   const month = String(date.getMonth() + 1).padStart(2, "0");
   const day = String(date.getDate()).padStart(2, "0");
@@ -36,7 +36,7 @@ function formatDateKey(date: Date): string {
 
 /** Today's date as a local `YYYY-MM-DD` string. */
 export function todayLocalDate(): string {
-  return formatDateKey(new Date());
+  return formatLocalDateKey(new Date());
 }
 
 /**
@@ -114,5 +114,5 @@ export function getWeekStart(date: string): string {
   const probe = parseLocalDate(date);
   const daysSinceMonday = (probe.getDay() + 6) % 7;
   probe.setDate(probe.getDate() - daysSinceMonday);
-  return formatDateKey(probe);
+  return formatLocalDateKey(probe);
 }

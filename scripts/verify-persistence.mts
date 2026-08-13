@@ -1,6 +1,6 @@
 import "fake-indexeddb/auto";
 import assert from "node:assert/strict";
-import type { Habit, NewHabitInput } from "../types";
+import type { Habit, HabitFrequency, NewHabitInput } from "../types";
 import {
   todayLocalDate,
   getLocalWeekday,
@@ -10,6 +10,7 @@ import {
   isHabitScheduledForDate,
   getWeekCompletionCount,
 } from "../lib/schedule";
+import { getHabitStreakStats } from "../lib/streaks";
 
 const {
   getAllHabits,
@@ -51,6 +52,11 @@ function makeHabit(overrides: Partial<Habit> = {}): Habit {
     completions: [],
     ...overrides,
   };
+}
+
+/** A single completion record for streak fixtures. */
+function completion(date: string, value = 1) {
+  return { id: `c-${date}-${value}`, date, value, createdAt: `${date}T09:00:00.000Z` };
 }
 
 async function main() {
@@ -612,11 +618,183 @@ async function main() {
     "weekly count returns 0 for an invalid date",
   );
 
+  // Streaks — every day, binary
+  const binaryFreq = { kind: "everyDay" } as const;
+  const binaryTarget = { kind: "binary" } as const;
+  assert.deepEqual(
+    getHabitStreakStats(makeHabit({ frequency: binaryFreq, target: binaryTarget, completions: [] }), "2026-08-13"),
+    { current: 0, longest: 0 },
+    "1. no completions → 0/0",
+  );
+  assert.deepEqual(
+    getHabitStreakStats(makeHabit({ frequency: binaryFreq, target: binaryTarget, completions: [completion("2026-08-10")] }), "2026-08-10"),
+    { current: 1, longest: 1 },
+    "2. one successful day → 1/1",
+  );
+  assert.deepEqual(
+    getHabitStreakStats(makeHabit({ frequency: binaryFreq, target: binaryTarget, completions: [completion("2026-08-10"), completion("2026-08-11"), completion("2026-08-12")] }), "2026-08-12"),
+    { current: 3, longest: 3 },
+    "3. consecutive successful days count",
+  );
+  assert.deepEqual(
+    getHabitStreakStats(makeHabit({ frequency: binaryFreq, target: binaryTarget, completions: [completion("2026-08-10"), completion("2026-08-11"), completion("2026-08-14")] }), "2026-08-14"),
+    { current: 1, longest: 2 },
+    "4. a missing day breaks the streak",
+  );
+  assert.deepEqual(
+    getHabitStreakStats(makeHabit({ frequency: binaryFreq, target: binaryTarget, completions: [completion("2026-08-03"), completion("2026-08-04"), completion("2026-08-05"), completion("2026-08-10"), completion("2026-08-11")] }), "2026-08-11"),
+    { current: 2, longest: 3 },
+    "5. longest survives a later break",
+  );
+  assert.deepEqual(
+    getHabitStreakStats(makeHabit({ frequency: binaryFreq, target: binaryTarget, completions: [completion("2026-08-20"), completion("2026-08-21")] }), "2026-08-13"),
+    { current: 0, longest: 0 },
+    "6/24. future dates do not inflate the streak",
+  );
+
+  // Streaks — every day, numerical target
+  const sixtyMin = { kind: "numerical", amount: 60, unit: "min" } as const;
+  assert.deepEqual(
+    getHabitStreakStats(makeHabit({ frequency: binaryFreq, target: sixtyMin, completions: [completion("2026-08-10", 30)] }), "2026-08-10"),
+    { current: 0, longest: 0 },
+    "7. below-target log does not count",
+  );
+  assert.deepEqual(
+    getHabitStreakStats(makeHabit({ frequency: binaryFreq, target: sixtyMin, completions: [completion("2026-08-10", 60)] }), "2026-08-10"),
+    { current: 1, longest: 1 },
+    "8. target-reaching log counts",
+  );
+  assert.deepEqual(
+    getHabitStreakStats(makeHabit({ frequency: binaryFreq, target: sixtyMin, completions: [completion("2026-08-10", 75)] }), "2026-08-10"),
+    { current: 1, longest: 1 },
+    "9. above-target log counts",
+  );
+  assert.deepEqual(
+    getHabitStreakStats(makeHabit({ frequency: binaryFreq, target: sixtyMin, completions: [completion("2026-08-10", 30), completion("2026-08-11", 60), completion("2026-08-12", 75)] }), "2026-08-12"),
+    { current: 2, longest: 2 },
+    "numerical streak is based on successful days only",
+  );
+
+  // Streaks — specific weekdays Mon/Wed/Fri
+  const mwf: HabitFrequency = { kind: "weekdays", weekdays: ["mon", "wed", "fri"] };
+  assert.deepEqual(
+    getHabitStreakStats(makeHabit({ frequency: mwf, target: binaryTarget, completions: [completion("2026-08-10"), completion("2026-08-12"), completion("2026-08-14"), completion("2026-08-17")] }), "2026-08-17"),
+    { current: 4, longest: 4 },
+    "10. consecutive scheduled completions count (unscheduled days ignored)",
+  );
+  assert.deepEqual(
+    getHabitStreakStats(makeHabit({ frequency: mwf, target: binaryTarget, completions: [completion("2026-08-10"), completion("2026-08-14")] }), "2026-08-14"),
+    { current: 1, longest: 1 },
+    "12. a missed scheduled day breaks the streak",
+  );
+  assert.deepEqual(
+    getHabitStreakStats(makeHabit({ frequency: mwf, target: binaryTarget, completions: [completion("2026-08-03"), completion("2026-08-05"), completion("2026-08-07"), completion("2026-08-14")] }), "2026-08-14"),
+    { current: 1, longest: 3 },
+    "13/14. later success starts a new streak; longest stays correct",
+  );
+  assert.deepEqual(
+    getHabitStreakStats(makeHabit({ frequency: mwf, target: binaryTarget, completions: [completion("2026-08-10"), completion("2026-08-12")] }), "2026-08-13"),
+    { current: 2, longest: 2 },
+    "11. an unscheduled day (Thursday) neither breaks nor extends the streak",
+  );
+
+  // Streaks — times per week (3/week, Monday–Sunday weeks)
+  const threePerWeek = { kind: "timesPerWeek", count: 3 } as const;
+  assert.deepEqual(
+    getHabitStreakStats(makeHabit({ frequency: threePerWeek, target: binaryTarget, completions: [completion("2026-08-10"), completion("2026-08-11"), completion("2026-08-15")] }), "2026-08-15"),
+    { current: 1, longest: 1 },
+    "15. three completions in one week → successful week",
+  );
+  assert.deepEqual(
+    getHabitStreakStats(makeHabit({ frequency: threePerWeek, target: binaryTarget, completions: [completion("2026-08-11"), completion("2026-08-13"), completion("2026-08-16")] }), "2026-08-16"),
+    { current: 1, longest: 1 },
+    "16. arbitrary days (Tue/Thu/Sun) also satisfy the quota",
+  );
+  assert.deepEqual(
+    getHabitStreakStats(makeHabit({ frequency: threePerWeek, target: binaryTarget, completions: [completion("2026-08-10"), completion("2026-08-11")] }), "2026-08-15"),
+    { current: 0, longest: 0 },
+    "17. two successful completions → week still in progress / not a streak",
+  );
+  const weeklyNumerical = makeHabit({
+    frequency: threePerWeek,
+    target: sixtyMin,
+    completions: [completion("2026-08-10", 60), completion("2026-08-11", 30), completion("2026-08-13", 75), completion("2026-08-16", 60)],
+  });
+  assert.deepEqual(
+    getHabitStreakStats(weeklyNumerical, "2026-08-16"),
+    { current: 1, longest: 1 },
+    "18/19. below-target logs do not count toward the weekly quota",
+  );
+  assert.deepEqual(
+    getHabitStreakStats(makeHabit({ frequency: threePerWeek, target: binaryTarget, completions: [completion("2026-08-10"), completion("2026-08-12"), completion("2026-08-15"), completion("2026-08-17"), completion("2026-08-19"), completion("2026-08-21")] }), "2026-08-21"),
+    { current: 2, longest: 2 },
+    "20. two consecutive successful weeks → weekly streak of 2",
+  );
+  assert.deepEqual(
+    getHabitStreakStats(makeHabit({ frequency: threePerWeek, target: binaryTarget, completions: [completion("2026-08-05"), completion("2026-08-06"), completion("2026-08-07"), completion("2026-08-10"), completion("2026-08-12")] }), "2026-08-17"),
+    { current: 0, longest: 1 },
+    "21. an unsuccessful (past) week breaks the weekly streak",
+  );
+  assert.deepEqual(
+    getHabitStreakStats(makeHabit({ frequency: { kind: "timesPerWeek", count: 1 }, target: binaryTarget, completions: [completion("2026-08-16"), completion("2026-08-17")] }), "2026-08-17"),
+    { current: 2, longest: 2 },
+    "22. Sunday and the following Monday are distinct weekly periods",
+  );
+
+  // Streaks — current-streak edge cases
+  assert.deepEqual(
+    getHabitStreakStats(makeHabit({ frequency: binaryFreq, target: binaryTarget, completions: [completion("2026-08-10"), completion("2026-08-11")] }), "2026-08-12"),
+    { current: 2, longest: 2 },
+    "23. today incomplete but previous expected period successful",
+  );
+  assert.deepEqual(
+    getHabitStreakStats(makeHabit({ frequency: binaryFreq, target: binaryTarget, completions: [completion("2026-08-10"), completion("2026-08-14"), completion("2026-08-15")] }), "2026-08-15"),
+    { current: 2, longest: 2 },
+    "25. current streak uses the latest successful sequence",
+  );
+  assert.deepEqual(
+    getHabitStreakStats(makeHabit({ frequency: binaryFreq, target: sixtyMin, completions: [completion("2026-08-10", 60), completion("2026-08-11", 60), completion("2026-08-12", 30)] }), "2026-08-12"),
+    { current: 2, longest: 2 },
+    "today's below-target log is an incomplete period, not a streak-breaker",
+  );
+
+  // Streaks — mixed history
+  assert.deepEqual(
+    getHabitStreakStats(makeHabit({ frequency: binaryFreq, target: binaryTarget, completions: [completion("2026-08-03"), completion("2026-08-04"), completion("2026-08-05"), completion("2026-08-06"), completion("2026-08-07"), completion("2026-08-16"), completion("2026-08-17")] }), "2026-08-17"),
+    { current: 2, longest: 5 },
+    "26/27. long streak, break, shorter streak → current differs from longest",
+  );
+
+  // Streaks — duplicates and invalid data
+  assert.deepEqual(
+    getHabitStreakStats(makeHabit({ frequency: binaryFreq, target: binaryTarget, completions: [completion("2026-08-10"), completion("2026-08-10"), completion("2026-08-11")] }), "2026-08-11"),
+    { current: 2, longest: 2 },
+    "28. duplicate dates count once and cannot inflate the streak",
+  );
+  assert.deepEqual(
+    getHabitStreakStats(makeHabit({ frequency: binaryFreq, target: binaryTarget, completions: [completion("2026-02-30"), completion("2026-08-10"), completion("not-a-date")] }), "2026-08-10"),
+    { current: 1, longest: 1 },
+    "29. invalid completion dates are ignored, never fatal",
+  );
+
+  // Streaks — archived habits
+  const archivedStreak = makeHabit({ status: "archived", frequency: binaryFreq, target: binaryTarget, completions: [completion("2026-08-10"), completion("2026-08-11")] });
+  assert.deepEqual(
+    getHabitStreakStats(archivedStreak, "2026-08-11"),
+    { current: 2, longest: 2 },
+    "30. archived habits retain historical streak stats",
+  );
+  assert.equal(
+    getHabitStreakStats(archivedStreak, "2026-08-20").longest,
+    2,
+    "longest is preserved even when later dates pass (no archive timestamp)",
+  );
+
   await clearHabits();
   assert.deepEqual(await getAllHabits(), [], "clear wipes all habits");
 
   console.log(
-    "✓ persistence verified: CRUD, completions, errors, SSR guard, habit create/edit/lifecycle & validation + completion behavior + scheduling",
+    "✓ persistence verified: CRUD, completions, errors, SSR guard, habit create/edit/lifecycle & validation + completion behavior + scheduling + streak engine",
   );
 }
 
