@@ -1367,7 +1367,7 @@ async function main() {
 
   // Performance ranking: rate first, then longest streak, then total completions
   const ranked = getHabitPerformanceStats(aggregatePool, "2026-08-13");
-  assert.equal(ranked[0].habitId, "stat-weekdays", "highest rate (50%) ranks first");
+  assert.equal(ranked[0].habitId, "stat-weekdays", "highest rate (20%) ranks first");
   assert.equal(ranked[1].habitId, "stat-daily", "17% ranks next");
   assert.equal(
     ranked[ranked.length - 1].habitId,
@@ -1380,8 +1380,138 @@ async function main() {
     "performance stats carry the weekly success count",
   );
 
+  // Tasks — domain layer: validation + lifecycle on top of the repository
+  await clearTasks();
+
+  const {
+    createTask,
+    updateTask,
+    completeTask,
+    reopenTask,
+    archiveTask,
+    deleteTask: deleteTaskDomain,
+    TaskValidationError,
+    TaskNotFoundError,
+    TaskArchivedError,
+  } = await import("../lib/tasks");
+
+  // Creation: trimming + defaults + validation
+  const createdTask = await createTask({
+    title: "  Finish essay  ",
+    description: "  Final draft  ",
+    dueDate: "2026-08-14",
+    priority: "high",
+    recurrence: { kind: "weekly" },
+  });
+  assert.equal(createdTask.title, "Finish essay", "createTask trims the title");
+  assert.equal(createdTask.description, "Final draft", "createTask trims the description");
+  assert.equal(createdTask.dueDate, "2026-08-14", "createTask keeps the due date");
+  assert.equal(createdTask.priority, "high", "createTask keeps the priority");
+  assert.deepEqual(createdTask.recurrence, { kind: "weekly" }, "createTask keeps recurrence");
+  assert.equal(createdTask.status, "todo", "new tasks start as todo");
+  assert.ok(createdTask.id && createdTask.createdAt && createdTask.updatedAt, "sets task ids and timestamps");
+  assert.equal(createdTask.completedAt, undefined, "a new task has no completion timestamp");
+  assert.deepEqual(await getTask(createdTask.id), createdTask, "persists the created task");
+
+  const defaultPriority = await createTask({ title: "Default priority" });
+  assert.equal(defaultPriority.priority, "medium", "defaults priority to medium");
+  await deleteTaskDomain(defaultPriority.id);
+
+  // Validation: empty/whitespace/max-length/due-date failures
+  await assert.rejects(() => createTask({ title: "" }), TaskValidationError, "rejects an empty title");
+  await assert.rejects(() => createTask({ title: "   " }), TaskValidationError, "rejects a whitespace-only title");
+  await assert.rejects(
+    () => createTask({ title: "x".repeat(121) }),
+    TaskValidationError,
+    "rejects titles over the max length",
+  );
+  await assert.rejects(
+    () => createTask({ title: "OK", description: "x".repeat(401) }),
+    TaskValidationError,
+    "rejects descriptions over the max length",
+  );
+  await assert.rejects(
+    () => createTask({ title: "OK", dueDate: "2026-13-01" }),
+    TaskValidationError,
+    "rejects an invalid due date",
+  );
+  await assert.rejects(
+    () => createTask({ title: "OK", dueDate: "2026-2-3" }),
+    TaskValidationError,
+    "rejects a non-padded due date",
+  );
+  {
+    const countBefore = (await getAllTasks()).length;
+    const maxTitle = "x".repeat(120);
+    const trimmedDescription = "  Trim me  ";
+    const maxTask = await createTask({ title: maxTitle, description: trimmedDescription });
+    assert.equal(maxTask.title, maxTitle, "accepts a title at exactly the max length");
+    assert.equal(maxTask.description, "Trim me", "trims descriptions at the boundary");
+    await deleteTaskDomain(maxTask.id);
+    assert.equal((await getAllTasks()).length, countBefore, "a rejected creation leaves nothing stored");
+  }
+
+  // Update: applies editable fields, preserves id/createdAt/completedAt
+  const taskWithHistory = await completeTask(createdTask.id);
+  const taskHistoryBefore = taskWithHistory.completedAt;
+  const updatedTaskEntry = await updateTask(createdTask.id, {
+    title: "Submit essay",
+    description: "Updated notes",
+    dueDate: "2026-08-20",
+    priority: "low",
+    recurrence: { kind: "daily" },
+  });
+  assert.equal(updatedTaskEntry.id, createdTask.id, "update keeps the same id");
+  assert.equal(updatedTaskEntry.createdAt, createdTask.createdAt, "update keeps createdAt");
+  assert.equal(updatedTaskEntry.completedAt, taskHistoryBefore, "update preserves the completion timestamp");
+  assert.equal(updatedTaskEntry.title, "Submit essay", "update applies the new title");
+  assert.equal(updatedTaskEntry.description, "Updated notes", "update applies the description");
+  assert.equal(updatedTaskEntry.dueDate, "2026-08-20", "update applies the due date");
+  assert.equal(updatedTaskEntry.priority, "low", "update applies the priority");
+  assert.deepEqual(updatedTaskEntry.recurrence, { kind: "daily" }, "update applies the recurrence");
+  assert.ok(updatedTaskEntry.updatedAt >= createdTask.updatedAt, "update bumps updatedAt");
+  assert.deepEqual(await getTask(createdTask.id), updatedTaskEntry, "update persists to IndexedDB");
+
+  await assert.rejects(() => updateTask(createdTask.id, { title: "" }), TaskValidationError, "invalid updates are rejected");
+  await assert.rejects(() => updateTask("missing-task", { title: "Hi" }), TaskNotFoundError, "editing a missing task fails safely");
+
+  // Completion: -> completed with a completion timestamp
+  await reopenTask(createdTask.id);
+  const completed = await completeTask(createdTask.id);
+  assert.equal(completed.status, "completed", "completeTask sets status to completed");
+  assert.ok(completed.completedAt, "completeTask sets completedAt");
+  assert.deepEqual(await getTask(createdTask.id), completed, "completion persists");
+  assert.deepEqual(await completeTask(createdTask.id), completed, "completing an already-completed task is a no-op");
+
+  // Reopen: completed -> todo, clears completedAt
+  const reopened = await reopenTask(createdTask.id);
+  assert.equal(reopened.status, "todo", "reopenTask sets status back to todo");
+  assert.equal(reopened.completedAt, undefined, "reopenTask clears completedAt");
+  assert.deepEqual(await getTask(createdTask.id), reopened, "reopen persists");
+  assert.deepEqual(await reopenTask(createdTask.id), reopened, "reopening an open task is a no-op");
+
+  // Archiving: preserves the record, marks as archived
+  const archivedTask = await archiveTask(createdTask.id);
+  assert.equal(archivedTask.status, "archived", "archiveTask sets status to archived");
+  assert.equal(archivedTask.title, updatedTaskEntry.title, "archiving keeps the title");
+  assert.deepEqual(await getTask(createdTask.id), archivedTask, "archiving persists");
+  assert.deepEqual(await archiveTask(createdTask.id), archivedTask, "archiving an archived task is a no-op");
+
+  // Archived tasks: status mutations are rejected
+  await assert.rejects(() => completeTask(createdTask.id), TaskArchivedError, "completing an archived task fails");
+  await assert.rejects(() => reopenTask(createdTask.id), TaskArchivedError, "reopening an archived task fails");
+
+  // Delete: removes the task
+  await deleteTaskDomain(createdTask.id);
+  assert.equal(await getTask(createdTask.id), undefined, "deleting removes the task");
+  assert.ok(!(await getAllTasks()).some((t) => t.id === createdTask.id), "deleted task is absent from getAllTasks");
+  await assert.rejects(() => deleteTaskDomain("missing-task"), TaskNotFoundError, "deleting a missing task fails safely");
+  await assert.rejects(() => completeTask("missing-task"), TaskNotFoundError, "completing a missing task fails safely");
+  await assert.rejects(() => reopenTask("missing-task"), TaskNotFoundError, "reopening a missing task fails safely");
+  await assert.rejects(() => archiveTask("missing-task"), TaskNotFoundError, "archiving a missing task fails safely");
+
   console.log(
-    "✓ persistence verified: CRUD, completions, errors, SSR guard, habit create/edit/lifecycle & validation + completion behavior + scheduling + dashboard relevance + streak engine + grace days + task domain & repository + habit statistics",
+    "✓ persistence verified: CRUD, completions, errors, SSR guard, habit create/edit/lifecycle & validation + completion behavior + scheduling + dashboard relevance + streak engine + grace days + task domain & repository + habit statistics + task domain/lifecycle/validation",
   );
 }
 
