@@ -2045,8 +2045,195 @@ async function main() {
   await clearHabits();
   await clearTasks();
 
+  // Weekly insights — pure domain module (7-day rolling window)
+  const {
+    getWeeklyInsights,
+    getWeeklyScoreHistory,
+    getMostProductiveDay,
+    getLeastProductiveDay,
+    getBestPerformingHabit,
+    getMostCompletedTaskPriority,
+    getWeeklyWindow,
+  } = await import("../lib/insights");
+
+  // Window shape
+  const windowDays = getWeeklyWindow("2026-08-14");
+  assert.equal(windowDays.length, 7, "weekly window covers seven days");
+  assert.equal(windowDays[0], "2026-08-08", "window starts six days back");
+  assert.equal(windowDays[6], "2026-08-14", "window ends on the given date");
+
+  // Empty datasets
+  const emptyInsights = getWeeklyInsights([], [], "2026-08-14");
+  assert.equal(emptyInsights.history.length, 7, "insights history covers seven days");
+  assert.equal(emptyInsights.averageScore, 0, "empty insights average 0");
+  assert.equal(emptyInsights.mostProductiveDay, undefined, "no most-productive day when empty");
+  assert.equal(emptyInsights.leastProductiveDay, undefined, "no least-productive day when empty");
+  assert.equal(emptyInsights.habits.length, 0, "no habit insights when empty");
+  assert.equal(emptyInsights.bestPerformingHabit, undefined, "no best habit when empty");
+  assert.equal(emptyInsights.habitConsistency, null, "no habit consistency when empty");
+  assert.equal(emptyInsights.completedTasks.length, 0, "no completed tasks when empty");
+  assert.equal(emptyInsights.mostCompletedTaskPriority, null, "no priority when empty");
+  assert.equal(emptyInsights.overdueTasks.length, 0, "no overdue tasks when empty");
+
+  // Habits only: one every-day habit completed on the last 3 days
+  const insEveryDay = makeHabit({
+    id: "ins-every",
+    name: "Read",
+    createdAt: "2026-08-08T08:00:00.000Z",
+    frequency: { kind: "everyDay" },
+    target: { kind: "binary" },
+    completions: [
+      completion("2026-08-12"),
+      completion("2026-08-13"),
+      completion("2026-08-14"),
+    ],
+  });
+  const habitsOnlyInsights = getWeeklyInsights([insEveryDay], [], "2026-08-14");
+  assert.equal(habitsOnlyInsights.habits.length, 1, "habit insights include the active habit");
+  assert.equal(
+    habitsOnlyInsights.habits[0].weeklyCompletions,
+    3,
+    "weekly completions count the 3 logged days",
+  );
+  assert.equal(
+    habitsOnlyInsights.habits[0].scheduledThisWeek,
+    7,
+    "an every-day habit is scheduled all 7 window days",
+  );
+  assert.equal(
+    habitsOnlyInsights.habits[0].consistency,
+    3 / 7,
+    "consistency is completions ÷ scheduled",
+  );
+  assert.equal(
+    habitsOnlyInsights.habitConsistency,
+    Math.round((3 / 7) * 100),
+    "average habit consistency is 43%",
+  );
+  assert.equal(
+    habitsOnlyInsights.bestPerformingHabit?.habit.id,
+    "ins-every",
+    "the only habit is the best performer",
+  );
+
+  // Tasks only: completed + overdue in the window
+  const insDone = makeTask({
+    id: "ins-done",
+    title: "Done",
+    priority: "high",
+    status: "completed",
+    completedAt: "2026-08-13T09:00:00.000Z",
+  });
+  const insOverdue = makeTask({ id: "ins-over", title: "Overdue", dueDate: "2026-08-10" });
+  const tasksOnlyInsights = getWeeklyInsights([], [insDone, insOverdue], "2026-08-14");
+  assert.equal(tasksOnlyInsights.completedTasks.length, 1, "completed task is reported");
+  assert.equal(tasksOnlyInsights.mostCompletedTaskPriority, "High", "completed priority is high");
+  assert.equal(
+    tasksOnlyInsights.priorityDistribution.high,
+    1,
+    "priority distribution counts high",
+  );
+  assert.equal(tasksOnlyInsights.overdueTasks.length, 1, "overdue task is reported");
+
+  // Mixed dataset: habit completed every window day + a due task completed → 100 avg
+  const insPerfectHabit = makeHabit({
+    id: "ins-perfect",
+    name: "Perfect",
+    createdAt: "2026-08-08T08:00:00.000Z",
+    frequency: { kind: "everyDay" },
+    target: { kind: "binary" },
+    completions: [
+      completion("2026-08-08"),
+      completion("2026-08-09"),
+      completion("2026-08-10"),
+      completion("2026-08-11"),
+      completion("2026-08-12"),
+      completion("2026-08-13"),
+      completion("2026-08-14"),
+    ],
+  });
+  const insDueDone = makeTask({
+    id: "ins-due-done",
+    title: "Due done",
+    priority: "medium",
+    dueDate: "2026-08-14",
+    status: "completed",
+    completedAt: "2026-08-14T10:00:00.000Z",
+  });
+  const mixedInsights = getWeeklyInsights([insPerfectHabit], [insDueDone], "2026-08-14");
+  // Day 1 (08-08) has no resolved history yet → rate bonus 0 → scores 40.
+  // Days 09–13 score 50 (habit half only), day 14 scores 100 (habit + task).
+  assert.equal(mixedInsights.averageScore, 56, "a perfect habit week + one due task averages 56");
+  assert.ok(mixedInsights.mostProductiveDay, "a scored week has a best day");
+  assert.ok(mixedInsights.leastProductiveDay, "a scored week has a worst day");
+  assert.equal(
+    mixedInsights.completedRecurringTasks.length,
+    0,
+    "no recurring completions in the non-recurring task set",
+  );
+  assert.equal(
+    mixedInsights.completedTasks.length,
+    1,
+    "the due-done task is the completed task",
+  );
+
+  // Cross-week boundary: a completion in the prior week is not counted this week
+  const insBoundaryHabit = makeHabit({
+    id: "ins-boundary",
+    name: "Boundary",
+    createdAt: "2026-08-01T08:00:00.000Z",
+    frequency: { kind: "everyDay" },
+    target: { kind: "binary" },
+    completions: [completion("2026-08-02"), completion("2026-08-13")],
+  });
+  const boundaryInsights = getWeeklyInsights([insBoundaryHabit], [], "2026-08-14");
+  assert.equal(
+    boundaryInsights.habits[0].weeklyCompletions,
+    1,
+    "only in-window completions count (prior-week 08-02 excluded)",
+  );
+
+  // Recurring tasks: a completed recurring task counts as completed + recurring
+  const insRecurring = makeTask({
+    id: "ins-recur",
+    title: "Recurring",
+    recurrence: { kind: "daily" },
+    priority: "low",
+    status: "completed",
+    completedAt: "2026-08-14T09:00:00.000Z",
+  });
+  const recurringInsights = getWeeklyInsights([], [insRecurring], "2026-08-14");
+  assert.equal(recurringInsights.completedTasks.length, 1, "recurring completion is reported");
+  assert.equal(
+    recurringInsights.completedRecurringTasks.length,
+    1,
+    "recurring completion is flagged as recurring",
+  );
+  assert.equal(recurringInsights.mostCompletedTaskPriority, "Low", "completed priority is low");
+
+  // Overdue penalty: an overdue open task appears in overdueTasks
+  const overdueInsights = getWeeklyInsights([], [insOverdue], "2026-08-14");
+  assert.equal(overdueInsights.overdueTasks.length, 1, "overdue task is surfaced");
+  assert.equal(overdueInsights.completedTasks.length, 0, "open overdue task is not completed");
+
+  // Helper-level API: score history + best/least productive + best habit
+  const scoreHistory = getWeeklyScoreHistory([insEveryDay], [], "2026-08-14");
+  assert.equal(scoreHistory.length, 7, "score history has seven entries");
+  assert.equal(scoreHistory[6].date, "2026-08-14", "score history ends today");
+  const mostDay = getMostProductiveDay([insEveryDay], [insDueDone], "2026-08-14");
+  assert.ok(mostDay && mostDay.score > 0, "most productive day is scored");
+  const leastDay = getLeastProductiveDay([insEveryDay], [insDueDone], "2026-08-14");
+  assert.ok(leastDay, "least productive day exists");
+  const bestHabit = getBestPerformingHabit([insEveryDay], "2026-08-14");
+  assert.equal(bestHabit?.habit.id, "ins-every", "best habit helper matches");
+  const topPriority = getMostCompletedTaskPriority([insDone], "2026-08-14");
+  assert.equal(topPriority, "High", "most completed priority helper matches");
+
+  await clearHabits();
+  await clearTasks();
+
   console.log(
-    "✓ persistence verified: CRUD, completions, errors, SSR guard, habit create/edit/lifecycle & validation + completion behavior + scheduling + dashboard relevance + streak engine + grace days + task domain & repository + habit statistics + task domain/lifecycle/validation + recurring tasks + Today view + unified calendar + productivity score",
+    "✓ persistence verified: CRUD, completions, errors, SSR guard, habit create/edit/lifecycle & validation + completion behavior + scheduling + dashboard relevance + streak engine + grace days + task domain & repository + habit statistics + task domain/lifecycle/validation + recurring tasks + Today view + unified calendar + productivity score + weekly insights",
   );
 }
 
