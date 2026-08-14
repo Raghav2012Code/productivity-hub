@@ -12,6 +12,13 @@ import {
   getHabitsRelevantOnDate,
 } from "../lib/schedule";
 import { getHabitStreakStats, isHabitSuccessfulOnDate } from "../lib/streaks";
+import {
+  getHabitStatistics,
+  getHabitAggregateStatistics,
+  getHabitPerformanceStats,
+  getHabitCompletionRate,
+  getHabitTrackingStart,
+} from "../lib/statistics";
 
 const {
   getAllHabits,
@@ -1151,8 +1158,230 @@ async function main() {
     "habit store is empty after the habit suite cleared it",
   );
 
+  // Statistics — pure domain module, derived from the habit model
+  // Weekly habit: 3 successful completions in the week of 2026-08-10 (Mon–Sun),
+  // created the Monday before so it has a resolved earlier (failed) week
+  const statWeekly = makeHabit({
+    id: "stat-weekly",
+    name: "Gym",
+    status: "active",
+    createdAt: "2026-08-03T08:00:00.000Z",
+    frequency: { kind: "timesPerWeek", count: 3 },
+    target: { kind: "binary" },
+    graceDays: 0,
+    completions: [
+      completion("2026-08-10"),
+      completion("2026-08-11"),
+      completion("2026-08-12"),
+    ],
+  });
+  const weeklyStats = getHabitStatistics(statWeekly, "2026-08-13");
+  assert.equal(weeklyStats.currentStreak, 1, "weekly habit has a current streak");
+  assert.equal(weeklyStats.longestStreak, 1, "weekly habit has a longest streak");
+  assert.equal(weeklyStats.totalSuccessful, 1, "weekly habit: one successful week");
+  assert.equal(
+    weeklyStats.completionRate,
+    0,
+    "weekly habit: only resolved week (08-03) failed → 0%",
+  );
+  assert.equal(weeklyStats.successfulThisWeek, 3, "weekly habit: 3 successes this week");
+  assert.equal(weeklyStats.successfulThisMonth, 3, "weekly habit: 3 successes this month");
+  assert.equal(
+    weeklyStats.daysTracked,
+    11,
+    "weekly habit: tracked from creation (2026-08-03) through today (2026-08-13)",
+  );
+
+  const weeklyStatsToday = getHabitStatistics(statWeekly, "2026-08-24");
+  assert.equal(
+    weeklyStatsToday.currentStreak,
+    0,
+    "weekly habit: a failed week breaks the streak",
+  );
+  assert.equal(
+    weeklyStatsToday.longestStreak,
+    1,
+    "weekly habit: longest streak survives the break",
+  );
+  assert.equal(
+    weeklyStatsToday.totalSuccessful,
+    1,
+    "weekly habit: still one successful resolved week",
+  );
+
+  // Daily habit: created 08-01, 2 successes in the week of 08-10
+  const statDaily = makeHabit({
+    id: "stat-daily",
+    name: "Read",
+    status: "active",
+    createdAt: "2026-08-01T08:00:00.000Z",
+    frequency: { kind: "everyDay" },
+    target: { kind: "binary" },
+    graceDays: 0,
+    completions: [
+      completion("2026-08-11"),
+      completion("2026-08-12"),
+    ],
+  });
+  const dailyStats = getHabitStatistics(statDaily, "2026-08-13");
+  assert.equal(dailyStats.currentStreak, 2, "daily habit: 2 consecutive successes");
+  assert.equal(dailyStats.longestStreak, 2, "daily habit: longest streak is 2");
+  assert.equal(dailyStats.totalSuccessful, 2, "daily habit: 2 successful days");
+  assert.equal(dailyStats.successfulThisWeek, 2, "daily habit: 2 successes this week");
+  assert.equal(dailyStats.successfulThisMonth, 2, "daily habit: 2 successes this month");
+  assert.equal(
+    dailyStats.daysTracked,
+    13,
+    "daily habit: tracked from creation (2026-08-01) through today",
+  );
+  // 12 resolved days (08-01..08-12) with 2 successes → 16.66…% → 17%
+  assert.equal(dailyStats.completionRate, 17, "daily habit: 2/12 resolved days → 17%");
+  assert.equal(
+    getHabitCompletionRate(statDaily, "2026-08-13"),
+    17,
+    "completion rate is derived from the same success rule",
+  );
+  assert.equal(
+    getHabitCompletionRate(statDaily, "2026-08-01"),
+    null,
+    "creation day is in progress → no resolved days → null rate",
+  );
+
+  // weekdays habit: only scheduled days are expected
+  const statWeekdays = makeHabit({
+    id: "stat-weekdays",
+    name: "Study",
+    status: "active",
+    createdAt: "2026-08-01T08:00:00.000Z",
+    frequency: { kind: "weekdays", weekdays: ["mon", "wed", "fri"] },
+    target: { kind: "binary" },
+    graceDays: 0,
+    completions: [completion("2026-08-10")],
+  });
+  const weekdaysStats = getHabitStatistics(statWeekdays, "2026-08-14");
+  // Resolved scheduled days since creation (08-01): Mon(03) Wed(05) Fri(07)
+  // Mon(10) Wed(12) Fri(14→excluded) = 5 resolved, 1 success → 20%
+  assert.equal(
+    weekdaysStats.completionRate,
+    20,
+    "weekdays habit: 1 success / 5 resolved scheduled days → 20%",
+  );
+  assert.equal(weekdaysStats.totalSuccessful, 1, "weekdays habit: one successful day");
+  assert.equal(
+    weekdaysStats.daysTracked,
+    14,
+    "weekdays habit: tracked from creation (2026-08-01) through today",
+  );
+
+  // Numerical habit: below-target logs never count as successful
+  const statNumerical = makeHabit({
+    id: "stat-numerical",
+    name: "Meditate",
+    status: "active",
+    createdAt: "2026-08-01T08:00:00.000Z",
+    frequency: { kind: "everyDay" },
+    target: { kind: "numerical", amount: 30, unit: "min" },
+    graceDays: 0,
+    completions: [
+      { ...completion("2026-08-10"), value: 45 },
+      { ...completion("2026-08-11"), value: 10 },
+    ],
+  });
+  const numericalStats = getHabitStatistics(statNumerical, "2026-08-13");
+  assert.equal(
+    numericalStats.totalSuccessful,
+    1,
+    "numerical habit: below-target log does not count",
+  );
+  assert.equal(
+    numericalStats.completionRate,
+    8,
+    "numerical habit: 1 success / 12 resolved days → 8%",
+  );
+
+  // Archived habit: still counted in aggregates, statistics preserved
+  const statArchived = makeHabit({
+    id: "stat-archived",
+    name: "Old habit",
+    status: "archived",
+    createdAt: "2026-08-01T08:00:00.000Z",
+    frequency: { kind: "everyDay" },
+    target: { kind: "binary" },
+    graceDays: 0,
+    completions: [completion("2026-08-10")],
+  });
+  const archivedStats = getHabitStatistics(statArchived, "2026-08-13");
+  assert.equal(archivedStats.longestStreak, 1, "archived habit keeps its streak stats");
+  assert.equal(
+    archivedStats.completionRate,
+    8,
+    "archived habit: 1 success / 12 resolved days → 8%",
+  );
+
+  // Tracking start: creation date
+  assert.equal(
+    getHabitTrackingStart(statDaily),
+    "2026-08-01",
+    "tracking start is the creation date",
+  );
+  assert.equal(
+    getHabitTrackingStart(makeHabit({ completions: [] })),
+    "2026-01-01",
+    "tracking start falls back to the creation date",
+  );
+
+  // Aggregates across the fixture habits
+  const aggregatePool = [statWeekly, statDaily, statWeekdays, statNumerical, statArchived];
+  const aggregates = getHabitAggregateStatistics(aggregatePool, "2026-08-13");
+  assert.equal(aggregates.total, 5, "aggregate counts every habit");
+  assert.equal(aggregates.active, 4, "aggregate counts active habits");
+  assert.equal(aggregates.archived, 1, "aggregate counts archived habits");
+  assert.equal(
+    aggregates.totalSuccessful,
+    1 + 2 + 1 + 1 + 1,
+    "aggregate sums successful completions",
+  );
+  assert.equal(
+    aggregates.longestActiveStreak,
+    2,
+    "aggregate takes the highest current streak",
+  );
+  assert.equal(
+    aggregates.bestPerformingHabit?.id,
+    "stat-weekdays",
+    "best-performing habit ranks by completion rate (weekdays: 20%)",
+  );
+
+  // Average rate across the five habits: (0 + 17 + 20 + 8 + 8) / 5 = 10.6 → 11
+  assert.equal(aggregates.averageCompletionRate, 11, "aggregate averages the rates");
+
+  // Empty aggregates: no habits → safe defaults, no best habit
+  const emptyAggregates = getHabitAggregateStatistics([], "2026-08-13");
+  assert.equal(emptyAggregates.total, 0, "empty aggregate has zero habits");
+  assert.equal(emptyAggregates.averageCompletionRate, null, "empty aggregate has no average rate");
+  assert.equal(
+    emptyAggregates.bestPerformingHabit,
+    undefined,
+    "empty aggregate has no best habit",
+  );
+
+  // Performance ranking: rate first, then longest streak, then total completions
+  const ranked = getHabitPerformanceStats(aggregatePool, "2026-08-13");
+  assert.equal(ranked[0].habitId, "stat-weekdays", "highest rate (50%) ranks first");
+  assert.equal(ranked[1].habitId, "stat-daily", "17% ranks next");
+  assert.equal(
+    ranked[ranked.length - 1].habitId,
+    "stat-weekly",
+    "lowest rate ranks last (weekly: 0%)",
+  );
+  assert.equal(
+    ranked.find((stat) => stat.habitId === "stat-weekly")?.successfulThisWeek,
+    3,
+    "performance stats carry the weekly success count",
+  );
+
   console.log(
-    "✓ persistence verified: CRUD, completions, errors, SSR guard, habit create/edit/lifecycle & validation + completion behavior + scheduling + dashboard relevance + streak engine + grace days + task domain & repository",
+    "✓ persistence verified: CRUD, completions, errors, SSR guard, habit create/edit/lifecycle & validation + completion behavior + scheduling + dashboard relevance + streak engine + grace days + task domain & repository + habit statistics",
   );
 }
 
