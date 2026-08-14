@@ -2,6 +2,35 @@ import type { Habit } from "@/types";
 import { getLocalWeekday, getWeekStart, isValidLocalDate } from "./dates";
 
 /**
+ * Whether `habit` is active and relevant on `date`.
+ *
+ * "Relevant" is the dashboard's definition of a habit that can be worked on
+ * today: `everyDay` habits every day, `weekdays` habits on their configured
+ * days, and `timesPerWeek` habits on any day (they have a weekly quota rather
+ * than fixed days). Archived habits are never relevant.
+ */
+export function isHabitRelevantOnDate(habit: Habit, date: string): boolean {
+  if (habit.status !== "active") {
+    return false;
+  }
+  if (habit.frequency.kind === "timesPerWeek") {
+    return isValidLocalDate(date);
+  }
+  return isHabitScheduledForDate(habit, date);
+}
+
+/**
+ * Filters active habits to those relevant on `date`.
+ * Pure and derived; reuses `isHabitRelevantOnDate`.
+ */
+export function getHabitsRelevantOnDate(
+  habits: readonly Habit[],
+  date: string,
+): Habit[] {
+  return habits.filter((habit) => isHabitRelevantOnDate(habit, date));
+}
+
+/**
  * Whether the habit's frequency designates `date` as a scheduled day.
  *
  * - `everyDay`: every valid calendar date is scheduled.

@@ -9,6 +9,7 @@ import {
 import {
   isHabitScheduledForDate,
   getWeekCompletionCount,
+  getHabitsRelevantOnDate,
 } from "../lib/schedule";
 import { getHabitStreakStats, isHabitSuccessfulOnDate } from "../lib/streaks";
 
@@ -618,6 +619,50 @@ async function main() {
     "weekly count returns 0 for an invalid date",
   );
 
+  // Dashboard relevance: active habits relevant today
+  const relevantPool = [
+    makeHabit({ id: "rel-everyday", name: "Meditate", frequency: { kind: "everyDay" } }),
+    makeHabit({
+      id: "rel-weekdays",
+      name: "Gym",
+      frequency: { kind: "weekdays", weekdays: ["mon", "wed", "fri"] },
+    }),
+    makeHabit({ id: "rel-quota", name: "Read", frequency: { kind: "timesPerWeek", count: 3 } }),
+  ];
+  assert.deepEqual(
+    getHabitsRelevantOnDate(relevantPool, "2026-08-10"), // a Monday
+    relevantPool,
+    "everyDay + configured weekday + timesPerWeek habits are all relevant on a Monday",
+  );
+  assert.deepEqual(
+    getHabitsRelevantOnDate(relevantPool, "2026-08-11"), // a Tuesday
+    relevantPool.filter((habit) => habit.id !== "rel-weekdays"),
+    "a weekday habit is not relevant outside its configured days",
+  );
+  assert.equal(
+    getHabitsRelevantOnDate(relevantPool, "2026-13-01").length,
+    0,
+    "an invalid date makes no habits relevant",
+  );
+
+  // Dashboard relevance: archived habits never count, even on scheduled days
+  const archivedEveryDay = makeHabit({ id: "rel-archived", status: "archived", frequency: { kind: "everyDay" } });
+  assert.deepEqual(
+    getHabitsRelevantOnDate([archivedEveryDay, relevantPool[0]], "2026-08-10"),
+    [relevantPool[0]],
+    "archived habits are excluded from today's habits",
+  );
+  assert.deepEqual(
+    getHabitsRelevantOnDate([archivedEveryDay], "2026-08-10"),
+    [],
+    "an archived every-day habit alone yields no relevant habits",
+  );
+  assert.equal(
+    archivedEveryDay.completions.length,
+    0,
+    "relevance filtering never mutates completion history",
+  );
+
   // Streaks — every day, binary
   const binaryFreq = { kind: "everyDay" } as const;
   const binaryTarget = { kind: "binary" } as const;
@@ -989,7 +1034,7 @@ async function main() {
   assert.deepEqual(await getAllHabits(), [], "clear wipes all habits");
 
   console.log(
-    "✓ persistence verified: CRUD, completions, errors, SSR guard, habit create/edit/lifecycle & validation + completion behavior + scheduling + streak engine + grace days",
+    "✓ persistence verified: CRUD, completions, errors, SSR guard, habit create/edit/lifecycle & validation + completion behavior + scheduling + dashboard relevance + streak engine + grace days",
   );
 }
 
