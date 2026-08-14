@@ -1,5 +1,6 @@
 import {
   CalendarDays,
+  ClipboardList,
   House,
   ListTodo,
   Repeat,
@@ -11,12 +12,13 @@ export interface NavItem {
   href: string
   label: string
   icon: LucideIcon
-  /** Shown in the mobile bottom bar (4 items; Tasks is omitted). */
+  /** Shown in the mobile bottom bar (4 items; Tasks is hidden there and Today takes its slot). */
   mobile: boolean
 }
 
 export const NAV_ITEMS: NavItem[] = [
   { href: "/", label: "Dashboard", icon: House, mobile: true },
+  { href: "/today", label: "Today", icon: ClipboardList, mobile: true },
   { href: "/habits", label: "Habits", icon: Repeat, mobile: true },
   { href: "/tasks", label: "Tasks", icon: ListTodo, mobile: false },
   { href: "/calendar", label: "Calendar", icon: CalendarDays, mobile: true },

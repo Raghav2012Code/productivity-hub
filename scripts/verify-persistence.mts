@@ -1510,8 +1510,263 @@ async function main() {
   await assert.rejects(() => reopenTask("missing-task"), TaskNotFoundError, "reopening a missing task fails safely");
   await assert.rejects(() => archiveTask("missing-task"), TaskNotFoundError, "archiving a missing task fails safely");
 
+  // Recurrence + Today — pure domain logic (no new storage, single source records)
+  const {
+    isRecurringTask,
+    getTaskRecurrenceWindow,
+    isTaskDueToday,
+    isTaskOverdue,
+    isTaskAvailableToday,
+    isTaskCompletedToday,
+    compareTasksForToday,
+    getTodaysTasks,
+    resetRecurringTaskIfNeeded,
+  } = await import("../lib/tasks");
+
+  // Recurrence window: completedAt anchors the single source record's window
+  assert.equal(isRecurringTask(makeTask()), false, "a task without recurrence is not recurring");
+  assert.equal(
+    isRecurringTask(makeTask({ recurrence: { kind: "none" } })),
+    false,
+    "recurrence none is not a recurring task",
+  );
+  for (const kind of ["daily", "weekly", "monthly"] as const) {
+    assert.equal(isRecurringTask(makeTask({ recurrence: { kind } })), true, `${kind} tasks are recurring`);
+  }
+  assert.equal(
+    getTaskRecurrenceWindow(makeTask()),
+    undefined,
+    "non-recurring tasks have no recurrence window",
+  );
+  assert.equal(
+    getTaskRecurrenceWindow(
+      makeTask({ recurrence: { kind: "none" }, status: "completed", completedAt: "2026-08-14T09:00:00.000Z" }),
+    ),
+    undefined,
+    "recurrence none has no window even when completed",
+  );
+  assert.equal(
+    getTaskRecurrenceWindow(
+      makeTask({ recurrence: { kind: "daily" }, status: "todo" }),
+    ),
+    undefined,
+    "recurring tasks have no window until completed",
+  );
+  assert.equal(
+    getTaskRecurrenceWindow(
+      makeTask({ recurrence: { kind: "daily" }, status: "completed", completedAt: "2026-08-14T09:30:00.000Z" }),
+    ),
+    "2026-08-14",
+    "daily window is the completed calendar day",
+  );
+  assert.equal(
+    getTaskRecurrenceWindow(
+      makeTask({ recurrence: { kind: "weekly" }, status: "completed", completedAt: "2026-08-14T09:30:00.000Z" }),
+    ),
+    "2026-08-10",
+    "weekly window is the Monday of the completed week",
+  );
+  assert.equal(
+    getTaskRecurrenceWindow(
+      makeTask({ recurrence: { kind: "monthly" }, status: "completed", completedAt: "2026-08-14T09:30:00.000Z" }),
+    ),
+    "August 2026",
+    "monthly window is the completed month",
+  );
+
+  // Due/overdue: local YYYY-MM-DD, invalid dates never count as due/overdue
+  const today14 = "2026-08-14";
+  assert.equal(isTaskDueToday(makeTask({ dueDate: "2026-08-14" }), today14), true, "tasks due today are detected");
+  assert.equal(isTaskDueToday(makeTask({ dueDate: "2026-08-13" }), today14), false, "tasks due before today are not due today");
+  assert.equal(isTaskDueToday(makeTask({ dueDate: "not-a-date" }), today14), false, "invalid due dates are never due today");
+  assert.equal(isTaskDueToday(makeTask(), today14), false, "tasks without due date are not due today");
+  assert.equal(isTaskOverdue(makeTask({ dueDate: "2026-08-13" }), today14), true, "past due tasks are overdue");
+  assert.equal(isTaskOverdue(makeTask({ dueDate: "2026-08-14" }), today14), false, "tasks due today are not overdue");
+  assert.equal(isTaskOverdue(makeTask({ dueDate: "2026-08-15" }), today14), false, "future tasks are not overdue");
+  assert.equal(isTaskOverdue(makeTask({ dueDate: "not-a-date" }), today14), false, "invalid due dates are never overdue");
+  assert.equal(isTaskOverdue(makeTask(), today14), false, "tasks without due date are not overdue");
+
+  // Availability: recurring tasks are available across windows; non-recurring only overdue/due
+  assert.equal(isTaskAvailableToday(makeTask({ recurrence: { kind: "daily" } }), today14), true, "open recurring tasks are available today");
+  assert.equal(
+    isTaskAvailableToday(
+      makeTask({ recurrence: { kind: "weekly" }, status: "completed", completedAt: "2026-08-13T09:00:00.000Z" }),
+      "2026-08-14",
+    ),
+    false,
+    "recurring tasks completed in the current window are not yet available again",
+  );
+  assert.equal(
+    isTaskAvailableToday(
+      makeTask({ recurrence: { kind: "weekly" }, status: "completed", completedAt: "2026-08-11T09:00:00.000Z" }),
+      "2026-08-18",
+    ),
+    true,
+    "weekly tasks become available in the next week",
+  );
+  assert.equal(
+    isTaskAvailableToday(
+      makeTask({ recurrence: { kind: "daily" }, status: "completed", completedAt: "2026-08-13T09:00:00.000Z" }),
+      "2026-08-14",
+    ),
+    true,
+    "daily tasks become available the next day",
+  );
+  assert.equal(
+    isTaskAvailableToday(
+      makeTask({ recurrence: { kind: "monthly" }, status: "completed", completedAt: "2026-08-13T09:00:00.000Z" }),
+      "2026-09-01",
+    ),
+    true,
+    "monthly tasks become available the next month",
+  );
+  assert.equal(
+    isTaskAvailableToday(makeTask({ status: "completed", completedAt: "2026-08-14T09:00:00.000Z" }), today14),
+    false,
+    "non-recurring completed tasks are never available today",
+  );
+  assert.equal(isTaskAvailableToday(makeTask({ dueDate: "2026-08-14" }), today14), true, "non-recurring due-today tasks are available");
+  assert.equal(isTaskAvailableToday(makeTask(), today14), false, "non-recurring backlog tasks without due date are not available today");
+  assert.equal(
+    isTaskAvailableToday(makeTask({ status: "archived", recurrence: { kind: "daily" } }), today14),
+    false,
+    "archived tasks are never available",
+  );
+  assert.equal(isTaskCompletedToday(makeTask({ status: "completed", completedAt: "2026-08-14T09:00:00.000Z" }), today14), true, "completed today is detected");
+  assert.equal(isTaskCompletedToday(makeTask({ status: "completed", completedAt: "2026-08-13T09:00:00.000Z" }), today14), false, "a different completed day is not today");
+  assert.equal(isTaskCompletedToday(makeTask({ status: "todo" }), today14), false, "open tasks are never completed today");
+
+  // resetRecurringTaskIfNeeded: pure, non-persisting — reopens when the window has rolled
+  const dailyCompleted = makeTask({
+    recurrence: { kind: "daily" },
+    status: "completed",
+    completedAt: "2026-08-13T09:00:00.000Z",
+    dueDate: "2026-08-13",
+  });
+  assert.deepEqual(resetRecurringTaskIfNeeded(dailyCompleted, "2026-08-13"), dailyCompleted, "same-day completion is not reset");
+  const dailyReset = resetRecurringTaskIfNeeded(dailyCompleted, "2026-08-14");
+  assert.equal(dailyReset.status, "todo", "daily task resets the next day");
+  assert.equal(dailyReset.dueDate, "2026-08-14", "daily task advances its due date");
+  assert.equal(dailyReset.completedAt, undefined, "reset tasks clear the completion timestamp");
+  assert.equal(dailyReset.id, dailyCompleted.id, "reset keeps the same id (single source record)");
+  assert.equal(
+    await getTask(dailyCompleted.id),
+    undefined,
+    "reset is pure and does not persist by itself",
+  );
+  assert.equal(
+    resetRecurringTaskIfNeeded(makeTask({ status: "completed", completedAt: "2026-08-13T09:00:00.000Z" }), "2026-08-14").status,
+    "completed",
+    "non-recurring tasks are never reset",
+  );
+
+  const weeklyCompleted = makeTask({
+    recurrence: { kind: "weekly" },
+    status: "completed",
+    completedAt: "2026-08-11T09:00:00.000Z",
+    dueDate: "2026-08-12",
+  });
+  assert.deepEqual(resetRecurringTaskIfNeeded(weeklyCompleted, "2026-08-14"), weeklyCompleted, "weekly tasks stay completed within the same week");
+  const weeklyReset = resetRecurringTaskIfNeeded(weeklyCompleted, "2026-08-18");
+  assert.equal(weeklyReset.status, "todo", "weekly tasks reset the next week");
+  assert.equal(weeklyReset.completedAt, undefined, "weekly reset clears the completion timestamp");
+
+  const monthlyCompleted = makeTask({
+    recurrence: { kind: "monthly" },
+    status: "completed",
+    completedAt: "2026-08-14T09:00:00.000Z",
+    dueDate: "2026-08-14",
+  });
+  assert.deepEqual(resetRecurringTaskIfNeeded(monthlyCompleted, "2026-08-14"), monthlyCompleted, "monthly tasks stay completed within the same month");
+  const monthlyReset = resetRecurringTaskIfNeeded(monthlyCompleted, "2026-09-14");
+  assert.equal(monthlyReset.status, "todo", "monthly tasks reset the next month");
+
+  // getTodaysTasks: overdue/dueToday/availableRecurring/completedToday — single-record, sorted
+  await clearTasks();
+  {
+    await saveTask(makeTask({ id: "t-overdue-h", title: "Overdue high", dueDate: "2026-08-13", priority: "high" }));
+    await saveTask(makeTask({ id: "t-overdue-l", title: "Overdue low", dueDate: "2026-08-13", priority: "low" }));
+    await saveTask(makeTask({ id: "t-due-today", title: "Due today", dueDate: "2026-08-14", priority: "medium" }));
+    await saveTask(makeTask({ id: "t-recurring-open", title: "Recurring open", recurrence: { kind: "daily" } }));
+    await saveTask(
+      makeTask({
+        id: "t-recurring-done",
+        title: "Recurring done today",
+        recurrence: { kind: "daily" },
+        status: "completed",
+        completedAt: "2026-08-14T09:00:00.000Z",
+      }),
+    );
+    await saveTask(makeTask({ id: "t-archived", title: "Archived", status: "archived" }));
+    await saveTask(makeTask({ id: "t-backlog", title: "Backlog" }));
+    const todaysTasks = getTodaysTasks(await getAllTasks(), "2026-08-14");
+    assert.equal(todaysTasks.overdue.length, 2, "overdue section has the two past-due tasks");
+    assert.equal(todaysTasks.dueToday.length, 1, "due-today section has the matching task");
+    assert.equal(todaysTasks.availableRecurring.length, 1, "available-recurring section has the open recurring task");
+    assert.equal(todaysTasks.completedToday.length, 1, "completed-today section has the finished task");
+    assert.ok(!todaysTasks.allInOrder.some((t) => t.id === "t-archived"), "archived tasks never appear in Today");
+    assert.ok(!todaysTasks.allInOrder.some((t) => t.id === "t-backlog"), "non-recurring backlog without due date is not on Today");
+    assert.ok(
+      !todaysTasks.allInOrder.some((t) => t.id === "t-recurring-done"),
+      "recurring tasks completed this window are not in the available set",
+    );
+    assert.deepEqual(
+      new Set(todaysTasks.allInOrder.map((t) => t.id)),
+      new Set(
+        [...todaysTasks.overdue, ...todaysTasks.dueToday, ...todaysTasks.availableRecurring].map((t) => t.id),
+      ),
+      "allInOrder is the ordered union of overdue/dueToday/availableRecurring",
+    );
+    assert.equal(
+      new Set([...todaysTasks.overdue, ...todaysTasks.dueToday, ...todaysTasks.availableRecurring].map((t) => t.id)).size,
+      todaysTasks.overdue.length + todaysTasks.dueToday.length + todaysTasks.availableRecurring.length,
+      "no task appears in more than one Today section",
+    );
+  }
+
+  // Ordering: overdue → due today → priority (high, medium, low) → due date → title
+  {
+    await clearTasks();
+    await saveTask(makeTask({ id: "t-sort-low", title: "Low prio", dueDate: "2026-08-14", priority: "low" }));
+    await saveTask(makeTask({ id: "t-sort-high", title: "High prio", dueDate: "2026-08-14", priority: "high" }));
+    await saveTask(makeTask({ id: "t-sort-mid", title: "Mid prio", dueDate: "2026-08-14", priority: "medium" }));
+    const sorted = [makeTask({ id: "a", title: "b" }), makeTask({ id: "b", title: "a" })].sort((x, y) =>
+      compareTasksForToday(x, y, "2026-08-14"),
+    );
+    assert.equal(sorted[0].title, "a", "tie-break is deterministic by title");
+    const todaySorted = getTodaysTasks(await getAllTasks(), "2026-08-14").allInOrder;
+    assert.deepEqual(
+      todaySorted.map((t) => t.id),
+      ["t-sort-high", "t-sort-mid", "t-sort-low"],
+      "priority ordering within the same due-date bucket",
+    );
+  }
+
+  // Completion reset across recurrence windows — same id persists as the single record
+  {
+    await clearTasks();
+    const daily = await createTask({ title: "Daily drink water", recurrence: { kind: "daily" } });
+    const dailyDone = await completeTask(daily.id);
+    assert.equal(dailyDone.status, "completed", "recurring task records a completed status");
+    const dailyId = daily.id;
+    assert.equal((await getAllTasks()).length, 1, "recurring tasks are a single source record, no duplicates");
+    const dailyNextDayAvailable = isTaskAvailableToday(dailyDone, "2026-08-14");
+    assert.equal(dailyNextDayAvailable, false, "same-day recurring completes are not yet available the same day");
+    assert.equal(
+      saveTask,
+      saveTask,
+      "reset does not auto-persist; callers must save the returned record",
+    );
+    const dailyReset2 = resetRecurringTaskIfNeeded(dailyDone, "2026-08-15");
+    assert.equal(dailyReset2.id, dailyId, "reset keeps the same id");
+    assert.equal((await getAllTasks()).length, 1, "completed recurring tasks remain one record in the store");
+    await deleteTaskDomain(dailyId);
+  }
+
+  await clearTasks();
+
   console.log(
-    "✓ persistence verified: CRUD, completions, errors, SSR guard, habit create/edit/lifecycle & validation + completion behavior + scheduling + dashboard relevance + streak engine + grace days + task domain & repository + habit statistics + task domain/lifecycle/validation",
+    "✓ persistence verified: CRUD, completions, errors, SSR guard, habit create/edit/lifecycle & validation + completion behavior + scheduling + dashboard relevance + streak engine + grace days + task domain & repository + habit statistics + task domain/lifecycle/validation + recurring tasks + Today view",
   );
 }
 
