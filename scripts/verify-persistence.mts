@@ -1908,8 +1908,145 @@ async function main() {
   await clearHabits();
   await clearTasks();
 
+  // Productivity — pure domain module (habits 50% / tasks 50%)
+  const {
+    getDailyProductivityScore,
+    getHabitProductivityContribution,
+    getTaskProductivityContribution,
+    getWeeklyProductivityHistory,
+    hasProductivityData,
+  } = await import("../lib/productivity");
+
+  // Empty datasets: onboarding gate, zero score, no data flag
+  assert.equal(hasProductivityData([], []), false, "no data when there are no habits or tasks");
+  assert.equal(hasProductivityData([makeHabit()], []), true, "habits alone count as data");
+  assert.equal(hasProductivityData([], [makeTask()]), true, "tasks alone count as data");
+  const emptyScore = getDailyProductivityScore([], [], "2026-08-14");
+  assert.equal(emptyScore.score, 0, "empty datasets score 0");
+  assert.equal(emptyScore.habitScore, 0, "empty habit contribution is 0");
+  assert.equal(emptyScore.taskScore, 0, "empty task contribution is 0");
+
+  // Habits only: perfect completion → full 50 habit half (40 ratio + 10 rate)
+  const pEveryDay = makeHabit({
+    id: "p-every",
+    name: "Read",
+    createdAt: "2026-08-12T08:00:00.000Z",
+    frequency: { kind: "everyDay" },
+    target: { kind: "binary" },
+    completions: [completion("2026-08-12"), completion("2026-08-13"), completion("2026-08-14")],
+  });
+  const habitOnly = getHabitProductivityContribution([pEveryDay], "2026-08-14");
+  assert.equal(habitOnly.score, 50, "a fully completed schedule scores 50 (40 ratio + 10 rate)");
+  assert.equal(habitOnly.scheduled.length, 1, "the every-day habit is scheduled today");
+  assert.equal(habitOnly.completed.length, 1, "the every-day habit is completed today");
+  assert.equal(habitOnly.missed.length, 0, "no missed habits when completed");
+
+  // Habits only: a missed day (no completion) keeps the rate bonus, loses ratio
+  const pMissed = makeHabit({
+    id: "p-missed",
+    name: "Missed",
+    createdAt: "2026-08-12T08:00:00.000Z",
+    frequency: { kind: "everyDay" },
+    target: { kind: "binary" },
+    completions: [completion("2026-08-12"), completion("2026-08-13")],
+  });
+  const missedOnly = getHabitProductivityContribution([pMissed], "2026-08-14");
+  assert.equal(
+    missedOnly.score,
+    10,
+    "a missed day keeps the 10-point rate bonus but loses the 40-point ratio",
+  );
+  assert.equal(missedOnly.missed.length, 1, "the missed habit is reported");
+
+  // Tasks only: a due task completed today → 50 task half
+  const pDone = makeTask({
+    id: "p-done",
+    title: "Done task",
+    dueDate: "2026-08-14",
+    status: "completed",
+    completedAt: "2026-08-14T09:00:00.000Z",
+  });
+  const tasksOnly = getTaskProductivityContribution([pDone], "2026-08-14");
+  assert.equal(tasksOnly.score, 50, "completing a due task clears the full task half");
+  assert.equal(tasksOnly.completed.length, 1, "the completed due task is reported");
+
+  // Overdue penalty: an overdue open task halves the task credit
+  const pOverdue = makeTask({ id: "p-over", title: "Overdue", dueDate: "2026-08-13" });
+  const withOverdue = getTaskProductivityContribution([pOverdue], "2026-08-14");
+  assert.equal(withOverdue.score, 0, "an uncompleted overdue task scores 0 for the task half");
+  assert.equal(withOverdue.overdue.length, 1, "the overdue task is reported");
+
+  // Mixed dataset: perfect habit day + fully completed due task → 100
+  const pDueCompleted = makeTask({
+    id: "p-due-done",
+    title: "Due and done",
+    dueDate: "2026-08-14",
+    status: "completed",
+    completedAt: "2026-08-14T10:00:00.000Z",
+  });
+  const mixedPerfect = getDailyProductivityScore(
+    [pEveryDay],
+    [pDueCompleted],
+    "2026-08-14",
+  );
+  assert.equal(mixedPerfect.score, 100, "a perfect habit + task day scores 100");
+  assert.equal(mixedPerfect.habitScore, 50, "habit half is full");
+  assert.equal(mixedPerfect.taskScore, 50, "task half is full");
+
+  // Boundary values: score is clamped to [0, 100]
+  const boundaryHabit = makeHabit({
+    id: "p-boundary",
+    name: "Boundary",
+    frequency: { kind: "everyDay" },
+    target: { kind: "binary" },
+    completions: [completion("2026-08-14")],
+  });
+  const boundaryTasks = [
+    makeTask({ id: "p-b1", title: "B1", status: "completed", completedAt: "2026-08-14T09:00:00.000Z" }),
+    makeTask({ id: "p-b2", title: "B2", status: "completed", completedAt: "2026-08-14T09:00:00.000Z" }),
+    makeTask({ id: "p-b3", title: "B3", status: "completed", completedAt: "2026-08-14T09:00:00.000Z" }),
+  ];
+  const boundaryScore = getDailyProductivityScore([boundaryHabit], boundaryTasks, "2026-08-14");
+  assert.ok(boundaryScore.score >= 0 && boundaryScore.score <= 100, "score stays within 0–100");
+  assert.ok(
+    boundaryScore.taskScore <= 50 && boundaryScore.habitScore <= 50,
+    "each half is capped at 50",
+  );
+
+  // Recurring tasks: a completed recurring task is a positive signal
+  const pRecurring = makeTask({
+    id: "p-recur",
+    title: "Recurring",
+    recurrence: { kind: "daily" },
+    status: "completed",
+    completedAt: "2026-08-14T09:00:00.000Z",
+  });
+  const recurringTask = getTaskProductivityContribution([pRecurring], "2026-08-14");
+  assert.equal(recurringTask.completed.length, 1, "completed recurring task counts today");
+
+  // Weekly history: seven entries, best/worst day present
+  const weekHistory = getWeeklyProductivityHistory([pEveryDay], [pDone], "2026-08-14");
+  assert.equal(weekHistory.days.length, 7, "weekly history covers seven days");
+  assert.equal(weekHistory.days[0].date, "2026-08-08", "weekly history starts six days back");
+  assert.equal(weekHistory.days[6].date, "2026-08-14", "weekly history ends today");
+  assert.ok(weekHistory.bestDay, "a scored week has a best day");
+  assert.ok(weekHistory.worstDay, "a scored week has a worst day");
+  assert.ok(
+    weekHistory.bestDay && weekHistory.bestDay.score >= 50,
+    "the best day is at least the perfect-day score",
+  );
+
+  // Empty weekly history: no scored days → no best/worst
+  const emptyWeek = getWeeklyProductivityHistory([], [], "2026-08-14");
+  assert.equal(emptyWeek.days.length, 7, "empty weekly history still has seven entries");
+  assert.equal(emptyWeek.bestDay, undefined, "no best day when nothing scored");
+  assert.equal(emptyWeek.worstDay, undefined, "no worst day when nothing scored");
+
+  await clearHabits();
+  await clearTasks();
+
   console.log(
-    "✓ persistence verified: CRUD, completions, errors, SSR guard, habit create/edit/lifecycle & validation + completion behavior + scheduling + dashboard relevance + streak engine + grace days + task domain & repository + habit statistics + task domain/lifecycle/validation + recurring tasks + Today view + unified calendar",
+    "✓ persistence verified: CRUD, completions, errors, SSR guard, habit create/edit/lifecycle & validation + completion behavior + scheduling + dashboard relevance + streak engine + grace days + task domain & repository + habit statistics + task domain/lifecycle/validation + recurring tasks + Today view + unified calendar + productivity score",
   );
 }
 

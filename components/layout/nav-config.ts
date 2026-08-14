@@ -1,6 +1,7 @@
 import {
   CalendarDays,
   ClipboardList,
+  Gauge,
   House,
   ListTodo,
   Repeat,
@@ -23,6 +24,7 @@ export const NAV_ITEMS: NavItem[] = [
   { href: "/tasks", label: "Tasks", icon: ListTodo, mobile: false },
   { href: "/calendar", label: "Calendar", icon: CalendarDays, mobile: true },
   { href: "/statistics", label: "Statistics", icon: TrendingUp, mobile: true },
+  { href: "/productivity", label: "Productivity", icon: Gauge, mobile: false },
 ]
 
 export const MOBILE_NAV_ITEMS = NAV_ITEMS.filter((item) => item.mobile)
