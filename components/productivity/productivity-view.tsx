@@ -10,9 +10,9 @@ import {
   getDailyProductivityScore,
   getHabitProductivityContribution,
   getTaskProductivityContribution,
-  getWeeklyProductivityHistory,
   hasProductivityData,
 } from "@/lib/productivity";
+import { getWeeklyInsights } from "@/lib/insights";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Plus } from "lucide-react";
@@ -93,7 +93,7 @@ export function ProductivityView() {
   const daily = getDailyProductivityScore(habits, tasks, today);
   const habit = getHabitProductivityContribution(habits, today);
   const task = getTaskProductivityContribution(tasks, today);
-  const week = getWeeklyProductivityHistory(habits, tasks, today);
+  const insights = getWeeklyInsights(habits, tasks, today);
 
   const bestHabit = habit.scheduled.find((h) => habit.completed.includes(h));
 
@@ -245,43 +245,114 @@ export function ProductivityView() {
         <h2 className="text-sm font-medium text-muted-foreground">
           This week
         </h2>
-        <Card size="sm" className="rounded-2xl">
-          <CardContent className="grid gap-3 py-4">
-            <div className="grid grid-cols-7 gap-1.5">
-              {week.days.map((day) => (
-                <div
-                  key={day.date}
-                  className="flex flex-col items-center gap-1 rounded-lg bg-muted/50 py-2"
-                >
-                  <span className="text-[10px] font-medium uppercase text-muted-foreground">
-                    {shortDayLabel(day.date)}
-                  </span>
-                  <span className="text-sm font-medium tabular-nums">
-                    {day.score}
-                  </span>
-                </div>
-              ))}
-            </div>
-            <dl className="grid grid-cols-2 gap-x-3 gap-y-2 text-xs text-muted-foreground">
+        <div className="grid gap-2.5 sm:grid-cols-2">
+          <Card size="sm" className="rounded-2xl">
+            <CardContent className="grid gap-1 py-4">
+              <p className="text-4xl font-medium tabular-nums">
+                {insights.averageScore}
+              </p>
+              <p className="text-xs text-muted-foreground">
+                Average productivity score
+              </p>
+            </CardContent>
+          </Card>
+          <Card size="sm" className="rounded-2xl">
+            <CardContent className="grid gap-2 py-4">
               <div className="flex items-baseline justify-between gap-2">
-                <dt>Best day</dt>
-                <dd className="font-medium tabular-nums text-foreground">
-                  {week.bestDay
-                    ? `${shortDayLabel(week.bestDay.date)} (${week.bestDay.score})`
+                <span className="text-sm font-medium">Best day</span>
+                <span className="font-medium tabular-nums">
+                  {insights.mostProductiveDay
+                    ? `${shortDayLabel(insights.mostProductiveDay.date)} (${insights.mostProductiveDay.score})`
                     : "—"}
-                </dd>
+                </span>
               </div>
               <div className="flex items-baseline justify-between gap-2">
-                <dt>Lowest day</dt>
-                <dd className="font-medium tabular-nums text-foreground">
-                  {week.worstDay
-                    ? `${shortDayLabel(week.worstDay.date)} (${week.worstDay.score})`
+                <span className="text-sm font-medium">Lowest day</span>
+                <span className="font-medium tabular-nums">
+                  {insights.leastProductiveDay
+                    ? `${shortDayLabel(insights.leastProductiveDay.date)} (${insights.leastProductiveDay.score})`
                     : "—"}
-                </dd>
+                </span>
               </div>
-            </dl>
-          </CardContent>
-        </Card>
+            </CardContent>
+          </Card>
+        </div>
+
+        <div className="grid gap-2.5 sm:grid-cols-2">
+          <Card size="sm" className="rounded-2xl">
+            <CardHeader className="gap-0.5">
+              <CardTitle>Best habit</CardTitle>
+            </CardHeader>
+            <CardContent className="grid gap-1">
+              {insights.bestPerformingHabit ? (
+                <>
+                  <p className="text-sm font-medium">
+                    {insights.bestPerformingHabit.habit.name}
+                  </p>
+                  <p className="text-xs text-muted-foreground">
+                    {insights.bestPerformingHabit.weeklyCompletions} of{" "}
+                    {insights.bestPerformingHabit.scheduledThisWeek} scheduled
+                    days this week
+                  </p>
+                </>
+              ) : (
+                <p className="text-sm text-muted-foreground">
+                  No habits scheduled this week yet.
+                </p>
+              )}
+            </CardContent>
+          </Card>
+
+          <Card size="sm" className="rounded-2xl">
+            <CardHeader className="gap-0.5">
+              <CardTitle>Habit consistency</CardTitle>
+            </CardHeader>
+            <CardContent className="grid gap-1">
+              <p className="text-2xl font-medium tabular-nums">
+                {insights.habitConsistency === null
+                  ? "—"
+                  : `${insights.habitConsistency}%`}
+              </p>
+              <p className="text-xs text-muted-foreground">
+                Average share of scheduled habit days completed this week
+              </p>
+            </CardContent>
+          </Card>
+        </div>
+
+        <div className="grid gap-2.5 sm:grid-cols-2">
+          <Card size="sm" className="rounded-2xl">
+            <CardHeader className="gap-0.5">
+              <CardTitle>Tasks completed</CardTitle>
+            </CardHeader>
+            <CardContent className="grid gap-1">
+              <p className="text-2xl font-medium tabular-nums">
+                {insights.completedTasks.length}
+              </p>
+              <p className="text-xs text-muted-foreground">
+                {insights.completedRecurringTasks.length} recurring · most
+                completed:{" "}
+                {insights.mostCompletedTaskPriority ?? "none"}
+              </p>
+            </CardContent>
+          </Card>
+
+          <Card size="sm" className="rounded-2xl">
+            <CardHeader className="gap-0.5">
+              <CardTitle>Overdue tasks</CardTitle>
+            </CardHeader>
+            <CardContent className="grid gap-1">
+              <p className="text-2xl font-medium tabular-nums">
+                {insights.overdueTasks.length}
+              </p>
+              <p className="text-xs text-muted-foreground">
+                {insights.overdueTasks.length === 0
+                  ? "Nothing is overdue."
+                  : "Catch up to protect your score."}
+              </p>
+            </CardContent>
+          </Card>
+        </div>
       </section>
     </div>
   );
