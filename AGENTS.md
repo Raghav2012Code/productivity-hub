@@ -11,7 +11,7 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 # Productivity Hub — Agent Manual
 
 ## 1. Project overview
-A polished, student-focused productivity web app. Planned features: habit tracking, tasks, daily dashboard, streaks, focus/Pomodoro timer, productivity analytics, calendar/heatmap, and settings. V1 is local-first; cloud sync/auth comes much later.
+A polished, student-focused productivity web app: habit tracking, task management, a daily dashboard, unified calendar, statistics, and a productivity score. V1 is local-first; cloud sync/auth comes much later.
 
 ## 2. Technology stack
 - Next.js 16 (App Router, Turbopack) — no `src/` dir, `app/` at repo root

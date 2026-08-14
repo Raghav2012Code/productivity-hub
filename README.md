@@ -4,31 +4,23 @@ A polished, student-focused productivity web app for tracking habits and tasks, 
 
 ## What it is
 
-Productivity Hub is a daily companion for students: habit tracking, task management, a daily dashboard, focus/Pomodoro timer, and progress analytics — designed to feel calm, clean, and fast rather than gamified and noisy.
+Productivity Hub is a daily companion for students: habit tracking, task management, a daily dashboard, a unified calendar, progress statistics, and a daily productivity score — designed to feel calm, clean, and fast rather than gamified and noisy.
 
 ## What problem it solves
 
-Students juggle habits, assignments, and study sessions across scattered tools. Productivity Hub brings the essential ones together in one quiet, local-first place: you know what to do today, what you've been consistent at, and where your focus time goes.
+Students juggle habits, assignments, and study sessions across scattered tools. Productivity Hub brings the essential ones together in one quiet, local-first place: you know what to do today, what you've been consistent at, and how productive your day was.
 
-## Current development status
+## Features
 
-**Phase 0 — Foundation.** The project is scaffolded but has **no user-facing features yet**:
-
-- Next.js 16 (App Router, Turbopack), TypeScript strict, Tailwind CSS v4
-- shadcn/ui primitives installed (`components/ui/`) and design tokens in place
-- Verified pipeline: `lint`, `typecheck`, `build`, dev server all green
-
-No habits, tasks, dashboard, timer, or analytics exist yet. See [docs/ROADMAP.md](docs/ROADMAP.md) for the planned phases.
-
-## Planned features
-
-- Habit tracking with daily check-off and streaks
-- Task management with due dates and priorities
-- Daily dashboard summarizing today at a glance
-- Focus/Pomodoro timer with session tracking
-- Productivity analytics and a calendar/heatmap
-- Settings, appearance, and UX polish
-- Local-first persistence, with optional cloud sync/auth much later
+- **Habits** — create, edit, archive, and restore habits; binary and numerical targets; weekly/monthly history views; streaks with grace days.
+- **Tasks** — create, edit, complete, reopen, and archive tasks; priorities; due dates; recurring tasks (daily, weekly, monthly).
+- **Today** — a focused view of what's on your plate: overdue, due today, available recurring tasks, and completed today.
+- **Calendar** — a unified monthly calendar combining habit completion and task due dates, with per-day detail.
+- **Statistics** — per-habit completion rates, streaks, and weekly/monthly metrics, plus aggregate insights.
+- **Productivity score** — a daily 0–100 score from habit and task contributions, with a seven-day history.
+- **Dashboard** — a landing page summarizing your habits and what's on your plate.
+- **Theming** — light, dark, and system themes with local persistence.
+- **Local-first storage** — all data lives in IndexedDB on your device; no account or network required.
 
 ## Technology stack
 
@@ -78,13 +70,9 @@ Imports use the `@/*` alias mapped to the repo root (e.g. `@/components/ui/butto
 - Keep commits small and focused; one logical change per commit (`chore:`, `feat:` prefix style).
 - Prefer server components; add `"use client"` only where interactivity is needed.
 - Keep domain logic in `lib/`, UI in `components/`, page files thin.
-- Before any feature work, review [AGENTS.md](AGENTS.md) — it is the persistent instruction manual for this codebase.
+- Before any feature work, review [AGENTS.md](AGENTS.md) — the project conventions and change checklist.
 - Verify with `npm run lint`, `npm run typecheck`, and `npm run build` before finishing a task.
-
-## How AI coding agents are used
-
-This repository is maintained with the help of AI coding agents (e.g. OpenCode). [AGENTS.md](AGENTS.md) is the authoritative instruction manual for agents: project conventions, architecture rules, TypeScript/React/UI guidelines, and an AI-safety checklist. Agents are expected to read it (and the Next.js docs for version-specific APIs) before writing code, make the smallest reasonable change, and report verification results.
 
 ## Roadmap
 
-See [docs/ROADMAP.md](docs/ROADMAP.md) for the phased plan from Foundation through production hardening. The roadmap is a planning document; only approved phases are implemented.
+See [docs/ROADMAP.md](docs/ROADMAP.md) for the phased plan.
