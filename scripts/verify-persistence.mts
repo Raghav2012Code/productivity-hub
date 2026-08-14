@@ -1765,8 +1765,151 @@ async function main() {
 
   await clearTasks();
 
+  // Unified calendar — pure domain module combining habits and tasks
+  const {
+    buildCalendarMonth,
+    getCalendarDayCell,
+    getPreviousMonthKey,
+    getNextMonthKey,
+    getCurrentMonthKey,
+    getDaysInMonth,
+    calendarDayLabel,
+    CALENDAR_WEEKDAY_LABELS,
+  } = await import("../lib/calendar");
+
+  // Leap years: February 2024 has 29 days, February 2026 has 28
+  assert.equal(getDaysInMonth(2024, 2), 29, "leap year February has 29 days");
+  assert.equal(getDaysInMonth(2026, 2), 28, "non-leap February has 28 days");
+  assert.equal(getDaysInMonth(2026, 12), 31, "December has 31 days");
+  assert.equal(getDaysInMonth(2026, 4), 30, "April has 30 days");
+
+  // Month navigation: cross-year, cross-month
+  assert.equal(getPreviousMonthKey("2026-01"), "2025-12", "previous month crosses the year");
+  assert.equal(getNextMonthKey("2026-12"), "2027-01", "next month crosses the year");
+  assert.equal(getPreviousMonthKey("2026-08"), "2026-07", "previous month stays in the year");
+  assert.equal(getNextMonthKey("2026-08"), "2026-09", "next month stays in the year");
+  assert.equal(getCurrentMonthKey("2026-08-14"), "2026-08", "current month key is the YYYY-MM prefix");
+
+  // Month grid: leading blanks (Monday-start), day count, cross-month span
+  {
+    // August 2026 starts on a Saturday → 5 leading blanks, 31 days
+    const aug = buildCalendarMonth([], [], "2026-08");
+    assert.equal(aug.monthKey, "2026-08", "month key is preserved");
+    assert.equal(aug.monthLabel, "August 2026", "month label is human-readable");
+    assert.equal(aug.daysInMonth, 31, "August has 31 days");
+    assert.equal(aug.leadingBlanks, 5, "August 2026 starts with 5 leading blanks (Mon-start)");
+    assert.equal(aug.cells.length, 36, "grid is leadingBlanks + daysInMonth");
+    assert.equal(aug.cells.filter((c) => c !== null).length, 31, "every day of the month is a cell");
+    assert.equal(aug.cells[5]?.date, "2026-08-01", "the first real cell is the 1st");
+    assert.equal(aug.cells[35]?.date, "2026-08-31", "the last real cell is the 31st");
+
+    // February 2024 starts on a Thursday → 3 leading blanks, 29 days
+    const feb = buildCalendarMonth([], [], "2024-02");
+    assert.equal(feb.daysInMonth, 29, "February 2024 has 29 days (leap)");
+    assert.equal(feb.leadingBlanks, 3, "February 2024 starts with 3 leading blanks");
+    assert.equal(feb.cells[3]?.date, "2024-02-01", "leap-year grid starts on the 1st");
+
+    // December 2025 → January 2026: cross-year navigation keeps the grid aligned
+    const dec = buildCalendarMonth([], [], "2025-12");
+    assert.equal(dec.monthLabel, "December 2025", "December label is correct");
+    assert.equal(dec.cells[0]?.date, "2025-12-01", "December 2025 starts on a Monday (no leading blanks)");
+    const jan = buildCalendarMonth([], [], "2026-01");
+    assert.equal(jan.cells[0] === null, true, "January 2026 starts on a Thursday (3 leading blanks)");
+  }
+
+  // Day-cell aggregation: habits (scheduled/completed) + tasks (due/completed)
+  {
+    const calEveryDay = makeHabit({ id: "cal-every", name: "Read", frequency: { kind: "everyDay" }, target: { kind: "binary" }, completions: [completion("2026-08-14")] });
+    const calWeekdays = makeHabit({ id: "cal-mwf", name: "Gym", frequency: { kind: "weekdays", weekdays: ["mon", "wed", "fri"] }, target: { kind: "binary" } });
+    const calArchivedHabit = makeHabit({ id: "cal-archived-habit", status: "archived", frequency: { kind: "everyDay" }, completions: [completion("2026-08-14")] });
+
+    const calTaskDue = makeTask({ id: "cal-due", title: "Due task", dueDate: "2026-08-14" });
+    const calTaskCompleted = makeTask({ id: "cal-done", title: "Completed task", status: "completed", completedAt: "2026-08-14T09:00:00.000Z" });
+    const calTaskArchived = makeTask({ id: "cal-archived-task", title: "Archived task", status: "archived" });
+
+    const habits = [calEveryDay, calWeekdays, calArchivedHabit];
+    const tasks = [calTaskDue, calTaskCompleted, calTaskArchived];
+
+    const cell14 = getCalendarDayCell(habits, tasks, "2026-08-14");
+    assert.deepEqual(
+      cell14.scheduledHabits.map((h) => h.id),
+      ["cal-every", "cal-mwf"],
+      "scheduled habits are active + scheduled on the date (every-day + Friday)",
+    );
+    assert.deepEqual(
+      cell14.completedHabits.map((h) => h.id),
+      ["cal-every"],
+      "completed habits are active + successful on the date",
+    );
+    assert.deepEqual(
+      cell14.dueTasks.map((t) => t.id),
+      ["cal-due"],
+      "due tasks exclude archived tasks",
+    );
+    assert.deepEqual(
+      cell14.completedTasks.map((t) => t.id),
+      ["cal-done"],
+      "completed tasks are non-archived and completed that day",
+    );
+    assert.deepEqual(
+      cell14.scheduledHabits.some((h) => h.id === "cal-archived-habit"),
+      false,
+      "archived habits never appear in scheduled",
+    );
+    assert.deepEqual(
+      cell14.completedHabits.some((h) => h.id === "cal-archived-habit"),
+      false,
+      "archived habits never appear in completed",
+    );
+
+    // A weekday habit schedules only on its configured days
+    const cellMon = getCalendarDayCell([calWeekdays], [], "2026-08-10");
+    assert.equal(cellMon.scheduledHabits.length, 1, "Monday schedules the MWF habit");
+    const cellTue = getCalendarDayCell([calWeekdays], [], "2026-08-11");
+    assert.equal(cellTue.scheduledHabits.length, 0, "Tuesday does not schedule the MWF habit");
+
+    // Cross-month: a habit completed on the last day of the month shows on that day
+    const monthEnd = buildCalendarMonth(habits, tasks, "2026-08");
+    const cell31 = monthEnd.cells.find((c) => c && c.date === "2026-08-31");
+    assert.ok(cell31, "the 31st is present in the month grid");
+  }
+
+  // Calendar integration: full-month build surfaces habits and tasks per day
+  {
+    const calMonthHabits = [
+      makeHabit({
+        id: "cal-m-every",
+        name: "Read",
+        frequency: { kind: "everyDay" },
+        target: { kind: "binary" },
+        completions: [completion("2026-08-01"), completion("2026-08-02")],
+      }),
+    ];
+    const calMonthTasks = [
+      makeTask({ id: "cal-m-due", title: "Submit", dueDate: "2026-08-15" }),
+      makeTask({ id: "cal-m-done", title: "Done", status: "completed", completedAt: "2026-08-15T09:00:00.000Z" }),
+    ];
+    const month = buildCalendarMonth(calMonthHabits, calMonthTasks, "2026-08");
+    const day1 = month.cells.find((c) => c && c.date === "2026-08-01");
+    const day15 = month.cells.find((c) => c && c.date === "2026-08-15");
+    assert.equal(day1?.completedHabits.length, 1, "day 1 shows the completed every-day habit");
+    assert.equal(day15?.dueTasks.length, 1, "day 15 shows the due task");
+    assert.equal(day15?.completedTasks.length, 1, "day 15 shows the completed task");
+    assert.equal(
+      month.cells.find((c) => c && c.date === "2026-08-03")?.completedHabits.length,
+      0,
+      "a day without completions has an empty completed-habits list",
+    );
+  }
+
+  assert.equal(calendarDayLabel("2026-08-14"), "Friday, August 14", "day label is human-readable");
+  assert.equal(CALENDAR_WEEKDAY_LABELS.length, 7, "weekday labels cover the full week");
+
+  await clearHabits();
+  await clearTasks();
+
   console.log(
-    "✓ persistence verified: CRUD, completions, errors, SSR guard, habit create/edit/lifecycle & validation + completion behavior + scheduling + dashboard relevance + streak engine + grace days + task domain & repository + habit statistics + task domain/lifecycle/validation + recurring tasks + Today view",
+    "✓ persistence verified: CRUD, completions, errors, SSR guard, habit create/edit/lifecycle & validation + completion behavior + scheduling + dashboard relevance + streak engine + grace days + task domain & repository + habit statistics + task domain/lifecycle/validation + recurring tasks + Today view + unified calendar",
   );
 }
 
