@@ -1,6 +1,6 @@
 import "fake-indexeddb/auto";
 import assert from "node:assert/strict";
-import type { Habit, HabitFrequency, NewHabitInput } from "../types";
+import type { Habit, HabitFrequency, NewHabitInput, Task } from "../types";
 import {
   todayLocalDate,
   getLocalWeekday,
@@ -21,6 +21,9 @@ const {
   clearHabits,
   replaceCompletions,
 } = await import("../lib/db/index");
+
+const { getAllTasks, getTask, saveTask, deleteTask, clearTasks } =
+  await import("../lib/db/tasks");
 
 const {
   createHabit,
@@ -58,6 +61,19 @@ function makeHabit(overrides: Partial<Habit> = {}): Habit {
 /** A single completion record for streak fixtures. */
 function completion(date: string, value = 1) {
   return { id: `c-${date}-${value}`, date, value, createdAt: `${date}T09:00:00.000Z` };
+}
+
+/** A minimal, well-formed task for CRUD fixtures. */
+function makeTask(overrides: Partial<Task> = {}): Task {
+  return {
+    id: "t1",
+    title: "Finish essay",
+    status: "todo",
+    priority: "medium",
+    createdAt: "2026-01-01T08:00:00.000Z",
+    updatedAt: "2026-01-01T08:00:00.000Z",
+    ...overrides,
+  };
 }
 
 async function main() {
@@ -1033,8 +1049,110 @@ async function main() {
   await clearHabits();
   assert.deepEqual(await getAllHabits(), [], "clear wipes all habits");
 
+  // Tasks — independent domain, own object store
+  await clearTasks();
+  assert.deepEqual(await getAllTasks(), [], "empty task database returns []");
+  assert.deepEqual(await getAllHabits(), [], "clearing tasks leaves habits untouched");
+
+  // Create: a well-formed task round-trips through the task store
+  const task = makeTask();
+  await saveTask(task);
+  assert.deepEqual(await getTask("t1"), task, "round-trips a saved task");
+
+  // Read: listing returns stored tasks, missing ids read as undefined
+  assert.deepEqual(await getAllTasks(), [task], "getAllTasks returns stored tasks");
+  assert.equal(await getTask("missing-task"), undefined, "missing task reads as undefined");
+
+  // Update: saving an existing id overwrites the record in place
+  const updatedTask: Task = {
+    ...task,
+    title: "Finish essay and submit",
+    status: "inProgress",
+    priority: "high",
+    updatedAt: "2026-01-02T10:00:00.000Z",
+  };
+  await saveTask(updatedTask);
+  assert.deepEqual(await getTask("t1"), updatedTask, "update overwrites the stored task");
+  assert.equal((await getAllTasks()).length, 1, "update does not duplicate the task");
+
+  // Delete: removes a task; deleting a missing id is a safe no-op
+  await deleteTask("t1");
+  assert.equal(await getTask("t1"), undefined, "delete removes the task");
+  assert.deepEqual(await getAllTasks(), [], "deleted task is absent from getAllTasks");
+  await deleteTask("missing-task");
+  assert.deepEqual(await getAllTasks(), [], "deleting a missing id is a no-op");
+
+  // Recurring task: recurrence + completed status persist intact
+  const recurring = makeTask({
+    id: "t-recurring",
+    title: "Weekly review",
+    status: "completed",
+    priority: "low",
+    completedAt: "2026-01-03T09:00:00.000Z",
+    recurrence: { kind: "weekly" },
+  });
+  await saveTask(recurring);
+  const storedRecurring = await getTask("t-recurring");
+  assert.equal(storedRecurring?.title, "Weekly review", "recurring task title persists");
+  assert.deepEqual(
+    storedRecurring?.recurrence,
+    { kind: "weekly" },
+    "recurring task recurrence persists",
+  );
+  assert.equal(storedRecurring?.status, "completed", "recurring task status persists");
+  assert.equal(
+    storedRecurring?.completedAt,
+    "2026-01-03T09:00:00.000Z",
+    "recurring task completion timestamp persists",
+  );
+
+  // Due dates: local YYYY-MM-DD persists and is untouched by storage
+  const dated = makeTask({
+    id: "t-due",
+    title: "Submit application",
+    dueDate: "2026-08-14",
+    status: "inProgress",
+  });
+  await saveTask(dated);
+  const storedDated = await getTask("t-due");
+  assert.equal(storedDated?.dueDate, "2026-08-14", "local due date persists as YYYY-MM-DD");
+  assert.equal(storedDated?.status, "inProgress", "due-date task keeps its status");
+
+  // A task without recurrence stays a one-off (no phantom recurrence)
+  assert.equal(dated.recurrence, undefined, "non-recurring task has no recurrence field");
+  assert.deepEqual(
+    (await getTask("t-due"))?.recurrence,
+    undefined,
+    "stored non-recurring task has no recurrence field",
+  );
+
+  // Independent stores: habits and tasks coexist without cross-talk
+  await saveHabit(makeHabit({ id: "h-task-isolation" }));
+  assert.equal(
+    (await getAllTasks()).filter((t) => t.id === "h-task-isolation").length,
+    0,
+    "a habit id never appears in the task store",
+  );
+  await deleteHabit("h-task-isolation");
+  const tasksById = (tasks: Task[]) =>
+    [...tasks].sort((a, b) => a.id.localeCompare(b.id));
+  assert.deepEqual(
+    tasksById(await getAllTasks()),
+    tasksById([recurring, dated]),
+    "task data survives habit writes",
+  );
+
+  // Clear: wipes only the task store
+  await clearTasks();
+  assert.deepEqual(await getAllTasks(), [], "clear wipes all tasks");
+  assert.deepEqual(
+    (await getAllHabits()).some((h) => h.name === "Read"),
+    false,
+    "habit store is empty after the habit suite cleared it",
+  );
+
   console.log(
-    "✓ persistence verified: CRUD, completions, errors, SSR guard, habit create/edit/lifecycle & validation + completion behavior + scheduling + dashboard relevance + streak engine + grace days",
+    "✓ persistence verified: CRUD, completions, errors, SSR guard, habit create/edit/lifecycle & validation + completion behavior + scheduling + dashboard relevance + streak engine + grace days + task domain & repository",
   );
 }
 

@@ -1,14 +1,19 @@
 import { openDB, type DBSchema, type IDBPDatabase } from "idb";
-import type { Habit } from "@/types";
+import type { Habit, Task } from "@/types";
 
 export const DB_NAME = "productivity-hub";
-export const DB_VERSION = 1;
+export const DB_VERSION = 2;
 export const HABIT_STORE = "habits";
+export const TASK_STORE = "tasks";
 
 interface ProductivityHubDB extends DBSchema {
   habits: {
     key: string;
     value: Habit;
+  };
+  tasks: {
+    key: string;
+    value: Task;
   };
 }
 
@@ -45,6 +50,9 @@ export function getDB(): Promise<IDBPDatabase<ProductivityHubDB>> {
     upgrade(db) {
       if (!db.objectStoreNames.contains(HABIT_STORE)) {
         db.createObjectStore(HABIT_STORE, { keyPath: "id" });
+      }
+      if (!db.objectStoreNames.contains(TASK_STORE)) {
+        db.createObjectStore(TASK_STORE, { keyPath: "id" });
       }
     },
   });
