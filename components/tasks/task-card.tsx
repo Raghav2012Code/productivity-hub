@@ -77,9 +77,9 @@ export function TaskCard({
               className={cn(
                 "inline-flex items-center rounded-md px-1.5 py-0.5 text-[11px] font-medium ring-1",
                 task.priority === "high"
-                  ? "bg-rose-500/15 text-rose-700 ring-rose-500/20"
+                  ? "bg-rose-500/15 text-rose-700 ring-rose-500/20 dark:text-rose-400"
                   : task.priority === "low"
-                    ? "bg-amber-500/15 text-amber-700 ring-amber-500/20"
+                    ? "bg-amber-500/15 text-amber-700 ring-amber-500/20 dark:text-amber-400"
                     : "bg-muted text-muted-foreground ring-foreground/10",
               )}
             >

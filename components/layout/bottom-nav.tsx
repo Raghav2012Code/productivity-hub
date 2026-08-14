@@ -3,12 +3,13 @@
 import Link from "next/link"
 import { usePathname } from "next/navigation"
 import { MOBILE_NAV_ITEMS } from "./nav-config"
+import { ThemeToggleMobile } from "./theme-toggle-mobile"
 import { cn } from "@/lib/utils"
 
 /**
  * Fixed bottom navigation for mobile/tablet (< lg). Four entries: Dashboard,
- * Habits, Calendar, Statistics. The active section is marked with
- * `aria-current` and styled with the primary foreground.
+ * Habits, Calendar, Statistics, plus a theme selector. The active section is
+ * marked with `aria-current` and styled with the primary foreground.
  */
 export function BottomNav() {
   const pathname = usePathname()
@@ -36,6 +37,7 @@ export function BottomNav() {
             </Link>
           )
         })}
+        <ThemeToggleMobile />
       </div>
     </nav>
   )

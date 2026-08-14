@@ -3,6 +3,7 @@
 import Link from "next/link"
 import { usePathname } from "next/navigation"
 import { NAV_ITEMS } from "./nav-config"
+import { ThemeToggle } from "./theme-toggle"
 import { cn } from "@/lib/utils"
 
 /**
@@ -40,6 +41,9 @@ export function Sidebar() {
             )
           })}
         </nav>
+        <div className="mt-auto">
+          <ThemeToggle />
+        </div>
       </div>
     </aside>
   )

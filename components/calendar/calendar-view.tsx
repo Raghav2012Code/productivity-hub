@@ -137,7 +137,7 @@ export function CalendarView() {
                     "flex aspect-square flex-col items-center justify-center gap-1 rounded-lg p-1 text-sm outline-none transition-colors focus-visible:ring-3 focus-visible:ring-ring/50",
                     cell.date === today
                       ? "bg-primary/10 text-foreground ring-1 ring-primary/40"
-                      : "hover:bg-muted",
+                      : "bg-muted/40 hover:bg-muted",
                     selectedDate === cell.date && "bg-secondary text-foreground",
                   )}
                 >
@@ -249,7 +249,9 @@ function HabitRow({ habit, date }: { habit: Habit; date: string }) {
       <span className="text-muted-foreground">
         {scheduled ? "○" : "·"} {habit.name}
       </span>
-      {completed && <span className="text-xs text-emerald-600">✓</span>}
+      {completed && (
+        <span className="text-xs text-emerald-600 dark:text-emerald-400">✓</span>
+      )}
     </div>
   )
 }
@@ -260,7 +262,7 @@ function TaskRow({ task }: { task: Task }) {
     <div className="flex items-center gap-2 text-sm">
       <span className="text-muted-foreground">{due ? "○" : "·"} {task.title}</span>
       {task.status === "completed" && (
-        <span className="text-xs text-emerald-600">✓</span>
+        <span className="text-xs text-emerald-600 dark:text-emerald-400">✓</span>
       )}
     </div>
   )
