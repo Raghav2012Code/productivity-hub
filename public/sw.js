@@ -101,3 +101,24 @@ self.addEventListener("fetch", (event) => {
     );
   }
 });
+
+// Notification click: focus or open the app, then close the notification.
+// The `data.url` field is set by the app when the notification is shown.
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const url = event.notification.data?.url || "/";
+  event.waitUntil(
+    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((windowClients) => {
+      for (const client of windowClients) {
+        if ("focus" in client) {
+          client.focus();
+          if ("navigate" in client && client.url !== new URL(url, self.location.origin).href) {
+            client.navigate(url);
+          }
+          return;
+        }
+      }
+      return self.clients.openWindow(url);
+    }),
+  );
+});

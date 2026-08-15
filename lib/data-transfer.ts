@@ -82,6 +82,13 @@ const habitColorSchema = z.enum([
   "neutral",
 ]);
 
+const reminderSchema = z
+  .object({
+    enabled: z.boolean(),
+    time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "invalid HH:MM time"),
+  })
+  .optional();
+
 const completionSchema = z.object({
   id: z.string().min(1),
   date: z.string().refine(isValidLocalDate, "invalid local date"),
@@ -101,6 +108,7 @@ const habitSchema = z.object({
   graceDays: z.union([z.literal(0), z.literal(1)]),
   icon: z.string().optional(),
   color: habitColorSchema.optional(),
+  reminder: reminderSchema,
   completions: z.array(completionSchema),
 });
 

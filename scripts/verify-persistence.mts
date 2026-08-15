@@ -2925,8 +2925,142 @@ async function main() {
   assert.deepEqual(await getAllHabits(), [], "empty import clears habits");
   assert.deepEqual(await getAllTasks(), [], "empty import clears tasks");
 
+  // Notifications — pure reminder scheduling + duplicate prevention
+  const {
+    getDueReminders,
+    reminderOccurrenceKey,
+    reminderTimeToMinutes,
+    hasReminderFired,
+    markReminderFired,
+    localDateKey,
+    isHabitScheduledOn,
+  } = await import("../lib/notifications");
+
+  // Reminder time parsing
+  assert.equal(reminderTimeToMinutes("08:30"), 510, "HH:MM parses to minutes");
+  assert.equal(reminderTimeToMinutes("20:00"), 1200, "evening time parses");
+  assert.equal(reminderTimeToMinutes("25:00"), null, "invalid hour rejected");
+  assert.equal(reminderTimeToMinutes("08:75"), null, "invalid minute rejected");
+  assert.equal(reminderTimeToMinutes("8:00"), null, "unpadded time rejected");
+
+  // Occurrence keys uniquely identify habit + date + time
+  assert.equal(
+    reminderOccurrenceKey("h1", "2026-08-15", "20:00"),
+    "h1:2026-08-15:20:00",
+    "occurrence key is habit:date:time",
+  );
+
+  // A habit with an enabled reminder due now, on a scheduled day
+  const now = new Date(2026, 7, 15, 20, 0, 30); // 2026-08-15 20:00:30 (within the due window)
+  const dailyWithReminder = makeHabit({
+    id: "nt-h1",
+    name: "Read",
+    frequency: { kind: "everyDay" },
+    target: { kind: "binary" },
+    reminder: { enabled: true, time: "20:00" },
+  });
+  const due = getDueReminders([dailyWithReminder], now);
+  assert.equal(due.length, 1, "a due daily reminder is returned");
+  assert.equal(due[0].id, "nt-h1", "the due habit is identified");
+
+  // A disabled reminder is never due
+  const disabled = makeHabit({
+    id: "nt-h2",
+    name: "Off",
+    frequency: { kind: "everyDay" },
+    target: { kind: "binary" },
+    reminder: { enabled: false, time: "20:00" },
+  });
+  assert.equal(getDueReminders([disabled], now).length, 0, "disabled reminders never fire");
+
+  // A habit without a reminder config is never due
+  assert.equal(getDueReminders([makeHabit({ id: "nt-h3", name: "None" })], now).length, 0, "habits without reminders are skipped");
+
+  // An archived habit is never reminded
+  const ntArchived = makeHabit({
+    id: "nt-h4",
+    name: "Archived",
+    status: "archived",
+    frequency: { kind: "everyDay" },
+    target: { kind: "binary" },
+    reminder: { enabled: true, time: "20:00" },
+  });
+  assert.equal(getDueReminders([ntArchived], now).length, 0, "archived habits are never reminded");
+
+  // A weekday habit only fires on its configured days
+  const weekdayHabit = makeHabit({
+    id: "nt-h5",
+    name: "Gym",
+    frequency: { kind: "weekdays", weekdays: ["mon", "wed", "fri"] },
+    target: { kind: "binary" },
+    reminder: { enabled: true, time: "20:00" },
+  });
+  // 2026-08-15 is a Saturday → not scheduled
+  assert.equal(getDueReminders([weekdayHabit], now).length, 0, "a weekday habit does not fire on an unscheduled day");
+  assert.equal(isHabitScheduledOn(weekdayHabit, "2026-08-15"), false, "Saturday is not scheduled for Mon/Wed/Fri");
+  const mondayNow = new Date(2026, 7, 10, 20, 0, 30); // Monday 2026-08-10 20:00:30
+  const mondayDue = getDueReminders([weekdayHabit], mondayNow);
+  assert.equal(mondayDue.length, 1, "a weekday habit fires on a scheduled Monday");
+
+  // A completed habit is never reminded
+  const completedToday = makeHabit({
+    id: "nt-h6",
+    name: "Done",
+    frequency: { kind: "everyDay" },
+    target: { kind: "binary" },
+    reminder: { enabled: true, time: "20:00" },
+    completions: [completion("2026-08-15")],
+  });
+  assert.equal(getDueReminders([completedToday], now).length, 0, "an already-completed habit is not reminded");
+
+  // A reminder outside the due window does not fire
+  const tooEarly = getDueReminders(
+    [makeHabit({
+      id: "nt-h7",
+      name: "Early",
+      frequency: { kind: "everyDay" },
+      target: { kind: "binary" },
+      reminder: { enabled: true, time: "21:00" },
+    })],
+    now,
+  );
+  assert.equal(tooEarly.length, 0, "a reminder whose time has not arrived is not due");
+
+  // Duplicate prevention: a fired occurrence is not returned again
+  assert.equal(hasReminderFired("nt-h1", "2026-08-15", "20:00"), false, "occurrence not fired initially");
+  markReminderFired("nt-h1", "2026-08-15", "20:00");
+  assert.equal(hasReminderFired("nt-h1", "2026-08-15", "20:00"), true, "occurrence marked fired");
+  assert.equal(getDueReminders([dailyWithReminder], now).length, 0, "a fired occurrence is not duplicated");
+
+  // A different date is a distinct occurrence
+  assert.equal(hasReminderFired("nt-h1", "2026-08-16", "20:00"), false, "a later date is a new occurrence");
+
+  // localDateKey
+  assert.equal(localDateKey(new Date(2026, 7, 15, 20, 5)), "2026-08-15", "local date key is YYYY-MM-DD");
+
+  // Reminder round-trips through the habit repository
+  const withReminder = await createHabit({
+    name: "Remind me",
+    frequency: { kind: "everyDay" },
+    target: { kind: "binary" },
+    graceDays: 1,
+    reminder: { enabled: true, time: "07:30" },
+  });
+  assert.deepEqual(withReminder.reminder, { enabled: true, time: "07:30" }, "createHabit persists the reminder");
+  const storedWithReminder = await getHabit(withReminder.id);
+  assert.deepEqual(storedWithReminder?.reminder, { enabled: true, time: "07:30" }, "reminder persists in IndexedDB");
+  const edited = await updateHabit(withReminder.id, {
+    name: "Remind me",
+    frequency: { kind: "everyDay" },
+    target: { kind: "binary" },
+    graceDays: 1,
+    reminder: { enabled: false, time: "09:00" },
+  });
+  assert.deepEqual(edited.reminder, { enabled: false, time: "09:00" }, "updateHabit replaces the reminder");
+  await deleteHabitDomain(withReminder.id);
+
   console.log(
-    "✓ persistence verified: CRUD, completions, errors, SSR guard, habit create/edit/lifecycle & validation + completion behavior + scheduling + dashboard relevance + streak engine + grace days + task domain & repository + habit statistics + task domain/lifecycle/validation + recurring tasks + Today view + unified calendar + productivity score + weekly insights + pomodoro timer + focus sessions + import/export",
+    "✓ persistence verified: CRUD, completions, errors, SSR guard, habit create/edit/lifecycle & validation + completion behavior + scheduling + dashboard relevance + streak engine + grace days + task domain & repository + habit statistics + task domain/lifecycle/validation + recurring tasks + Today view + unified calendar + productivity score + weekly insights + pomodoro timer + focus sessions + import/export + notifications",
   );
 }
 

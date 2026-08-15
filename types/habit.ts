@@ -61,6 +61,19 @@ export type HabitColor =
   | "neutral";
 
 /**
+ * Per-habit reminder configuration.
+ *
+ * `time` is a local 24-hour `HH:MM` string (e.g. "20:00"). Reminders are only
+ * relevant on days the habit is scheduled, matching the habit's frequency
+ * model. Absent on a habit means no reminder is configured.
+ */
+export interface HabitReminder {
+  enabled: boolean;
+  /** Local 24-hour time, `HH:MM`. */
+  time: string;
+}
+
+/**
  * Raw input for creating a habit. The form collects this shape and hands it
  * to `createHabit`; the repository is responsible for final normalization
  * (trimming, timestamps, id) and persistence.
@@ -75,6 +88,8 @@ export interface NewHabitInput {
   icon?: string;
   /** Optional color identifier, used by the UI when rendering. */
   color?: HabitColor;
+  /** Optional reminder configuration. */
+  reminder?: HabitReminder;
 }
 
 /**
@@ -104,6 +119,8 @@ export interface Habit {
   icon?: string;
   /** Optional color identifier, used by the UI when rendering. */
   color?: HabitColor;
+  /** Optional reminder configuration. */
+  reminder?: HabitReminder;
   /** Completion history — source of truth for all streak statistics. */
   completions: HabitCompletion[];
 }

@@ -1,5 +1,6 @@
 import { BottomNav } from "./bottom-nav"
 import { Sidebar } from "./sidebar"
+import { ReminderScheduler } from "./reminder-scheduler"
 
 interface AppShellProps {
   children: React.ReactNode
@@ -20,6 +21,7 @@ export function AppShell({ children }: AppShellProps) {
         </main>
         <BottomNav />
       </div>
+      <ReminderScheduler />
     </div>
   )
 }

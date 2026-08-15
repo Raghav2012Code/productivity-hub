@@ -117,6 +117,7 @@ export async function createHabit(
     graceDays: input.graceDays,
     icon: input.icon || undefined,
     color: input.color,
+    reminder: input.reminder,
     completions: [],
   };
 
@@ -169,6 +170,7 @@ export async function updateHabit(
     graceDays: input.graceDays,
     icon: input.icon || undefined,
     color: input.color,
+    reminder: input.reminder,
     completions: existing.completions,
   };
 

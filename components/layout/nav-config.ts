@@ -5,6 +5,7 @@ import {
   House,
   ListTodo,
   Repeat,
+  Settings,
   Timer,
   TrendingUp,
   type LucideIcon,
@@ -27,6 +28,7 @@ export const NAV_ITEMS: NavItem[] = [
   { href: "/calendar", label: "Calendar", icon: CalendarDays, mobile: true },
   { href: "/statistics", label: "Statistics", icon: TrendingUp, mobile: true },
   { href: "/productivity", label: "Productivity", icon: Gauge, mobile: false },
+  { href: "/settings", label: "Settings", icon: Settings, mobile: false },
 ]
 
 export const MOBILE_NAV_ITEMS = NAV_ITEMS.filter((item) => item.mobile)
