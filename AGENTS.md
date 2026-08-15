@@ -70,8 +70,9 @@ A polished, student-focused productivity web app: habit tracking, task managemen
 
 ## 10. Data/persistence principles
 - V1 persistence is local-first only (e.g. localStorage/IndexedDB) behind a small persistence interface in `lib/`.
-- IndexedDB (`lib/db/`) holds three stores: `habits`, `tasks`, and `pomodoro` (a single active timer session). Bump `DB_VERSION` in `lib/db/client.ts` when adding a store.
+- IndexedDB (`lib/db/`) holds four stores: `habits`, `tasks`, `pomodoro` (a single active timer session), and `focusSessions` (append-only focus history). Bump `DB_VERSION` in `lib/db/client.ts` when adding a store.
 - Only source state is persisted — derived values (streaks, scores, remaining timer time) are computed on demand and never stored.
+- Timer state and session history are separate stores: the `pomodoro` store holds the live session; the `focusSessions` store holds completed-session records.
 - Do not couple domain code to a storage implementation; keep the interface swappable for later cloud sync.
 - No database, no backend, no auth in V1.
 

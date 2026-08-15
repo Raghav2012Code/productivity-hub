@@ -12,10 +12,12 @@ import {
   resumeSession,
   startSession,
 } from "@/lib/pomodoro";
+import { createFocusSession } from "@/lib/focus";
 import {
   getActiveSession,
   saveActiveSession,
 } from "@/lib/db/pomodoro";
+import { saveFocusSession } from "@/lib/db/focus";
 
 export type PomodoroLoadState = "loading" | "ready";
 
@@ -31,6 +33,7 @@ export function usePomodoro() {
   const [session, setSession] = useState<PomodoroSession | undefined>();
   const [state, setState] = useState<PomodoroLoadState>("loading");
   const [now, setNow] = useState(() => Date.now());
+  const [associatedTaskId, setAssociatedTaskId] = useState<string | undefined>();
   const sessionRef = useRef<PomodoroSession | undefined>(undefined);
 
   // Keep the ref in sync with the latest session (read inside the tick interval).
@@ -65,7 +68,8 @@ export function usePomodoro() {
   // 1-second tick while a session is running. The interval callback:
   // 1. refreshes `now` so derived values update (elapsed is computed from
   //    timestamps, so a backgrounded tab catches up on the next tick), and
-  // 2. advances a finished session to the next mode in the same setState.
+  // 2. advances a finished session to the next mode in the same setState,
+  //    recording a completed focus session in the process.
   useEffect(() => {
     if (session?.status !== "running") return;
     const interval = window.setInterval(() => {
@@ -75,12 +79,27 @@ export function usePomodoro() {
       setNow(nextNow);
       const elapsed = current.durationMs - getRemainingMs(current, nextNow);
       if (elapsed < current.durationMs) return;
+
+      // Record the completed session as history (focus sessions only).
+      // startTime is reconstructed from the planned duration so duration
+      // (end − start) equals the session's full mode duration.
+      if (current.mode === "focus") {
+        const record = createFocusSession({
+          mode: "focus",
+          startTime: nextNow - current.durationMs,
+          endTime: nextNow,
+          completed: true,
+          associatedTaskId,
+        });
+        void saveFocusSession(record);
+      }
+
       const next = getNextSession(current, nextNow);
       void saveActiveSession(next);
       setSession(next);
     }, 1000);
     return () => window.clearInterval(interval);
-  }, [session?.status]);
+  }, [session?.status, associatedTaskId]);
 
   const commit = useCallback(
     (transform: (session: PomodoroSession) => PomodoroSession) => {
@@ -135,6 +154,11 @@ export function usePomodoro() {
     });
   }, []);
 
+  /** Sets the task associated with the next completed focus session. */
+  const setAssociatedTask = useCallback((taskId: string | undefined) => {
+    setAssociatedTaskId(taskId);
+  }, []);
+
   const remainingMs = session ? getRemainingMs(session, now) : 0;
   const progress = session ? getProgress(session, now) : 0;
 
@@ -149,5 +173,7 @@ export function usePomodoro() {
     reset: handleReset,
     skipBreak: handleSkipBreak,
     selectMode,
+    associatedTaskId,
+    setAssociatedTask,
   };
 }

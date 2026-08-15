@@ -1,16 +1,19 @@
 "use client";
 
+import { useEffect, useState } from "react";
+import Link from "next/link";
 import { usePomodoro } from "@/hooks/use-pomodoro";
 import {
   POMODORO_DURATIONS_MS,
   POMODORO_MODE_LABELS,
   formatRemaining,
 } from "@/lib/pomodoro";
-import type { PomodoroMode } from "@/types";
+import type { PomodoroMode, Task } from "@/types";
+import { getAllTasks } from "@/lib/db/tasks";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
-import { Pause, Play, RotateCcw, SkipForward, Timer } from "lucide-react";
+import { History, Pause, Play, RotateCcw, SkipForward, Timer } from "lucide-react";
 
 const MODES: PomodoroMode[] = ["focus", "shortBreak", "longBreak"];
 
@@ -27,7 +30,23 @@ export function PomodoroView() {
     reset,
     skipBreak,
     selectMode,
+    associatedTaskId,
+    setAssociatedTask,
   } = usePomodoro();
+  const [tasks, setTasks] = useState<Task[]>([]);
+
+  // Load tasks for the association selector.
+  useEffect(() => {
+    let cancelled = false;
+    getAllTasks()
+      .then((loaded) => {
+        if (!cancelled) setTasks(loaded);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   if (state === "loading" || !session) {
     return <p className="text-sm text-muted-foreground">Loading timer…</p>;
@@ -51,13 +70,24 @@ export function PomodoroView() {
 
   return (
     <div className="grid gap-6">
-      <header className="grid gap-1">
-        <h1 className="font-heading text-2xl font-medium tracking-tight">
-          Focus
-        </h1>
-        <p className="text-sm text-muted-foreground">
-          A Pomodoro timer for focused work and restorative breaks.
-        </p>
+      <header className="flex flex-wrap items-center justify-between gap-3">
+        <div className="grid gap-1">
+          <h1 className="font-heading text-2xl font-medium tracking-tight">
+            Focus
+          </h1>
+          <p className="text-sm text-muted-foreground">
+            A Pomodoro timer for focused work and restorative breaks.
+          </p>
+        </div>
+        <Button
+          variant="outline"
+          size="sm"
+          nativeButton={false}
+          render={<Link href="/focus/history" />}
+        >
+          <History />
+          History
+        </Button>
       </header>
 
       <Card className="rounded-2xl">
@@ -179,6 +209,39 @@ export function PomodoroView() {
               </Button>
             )}
           </div>
+
+          {/* Task association (only when not running/paused) */}
+          {!isRunning && !isPaused && (
+            <div className="grid gap-1.5">
+              <label
+                htmlFor="focus-task"
+                className="text-xs font-medium text-muted-foreground"
+              >
+                Associating with a task
+              </label>
+              <select
+                id="focus-task"
+                value={associatedTaskId ?? ""}
+                onChange={(event) =>
+                  setAssociatedTask(event.target.value || undefined)
+                }
+                className="h-9 w-full rounded-lg border border-border bg-background px-2.5 text-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50 dark:border-input dark:bg-input/30"
+              >
+                <option value="">No task</option>
+                {tasks
+                  .filter((task) => task.status !== "archived")
+                  .map((task) => (
+                    <option key={task.id} value={task.id}>
+                      {task.title}
+                    </option>
+                  ))}
+              </select>
+              <p className="text-xs text-muted-foreground">
+                The selected task will be attached to your next completed
+                focus session.
+              </p>
+            </div>
+          )}
         </CardContent>
       </Card>
     </div>

@@ -2708,8 +2708,121 @@ async function main() {
   await clearActiveSession();
   assert.equal(await getActiveSession(), undefined, "clearing removes the active session");
 
+  // Focus sessions — first-class history entity + dedicated store
+  const {
+    createFocusSession,
+    filterFocusSessions,
+    getFocusPeriodRange,
+    getFocusTotals,
+    getFocusDailyTotals,
+    getFocusWeeklyTotals,
+    formatFocusDuration,
+    toLocalDateKey,
+    getLocalWeekStart,
+  } = await import("../lib/focus");
+
+  const {
+    getAllFocusSessions,
+    getFocusSession,
+    saveFocusSession,
+    clearFocusSessions,
+  } = await import("../lib/db/focus");
+
+  // Deterministic fixtures. 2026-08-15 is a Saturday; the week starts Mon 08-10.
+  const FS_DAY_MS = 86_400_000;
+  const fsNow = new Date("2026-08-15T12:00:00").getTime();
+  const todayStart = new Date("2026-08-15T00:00:00").getTime();
+
+  // Session creation: model fields, id generation, duration derivation
+  const focusSession = createFocusSession(
+    {
+      mode: "focus",
+      startTime: todayStart + 9 * 3_600_000,
+      endTime: todayStart + 9 * 3_600_000 + 25 * 60_000,
+      completed: true,
+      associatedTaskId: "task-1",
+    },
+    fsNow,
+    "fs-1",
+  );
+  assert.equal(focusSession.id, "fs-1", "focus session keeps its id");
+  assert.equal(focusSession.mode, "focus", "focus session records the mode");
+  assert.equal(focusSession.duration, 25 * 60_000, "duration is derived from start → end");
+  assert.equal(focusSession.completed, true, "completion flag is stored");
+  assert.equal(focusSession.associatedTaskId, "task-1", "task association is stored");
+  assert.equal(focusSession.createdAt, fsNow, "createdAt is set");
+
+  // A session without a task association leaves the field absent
+  const soloSession = createFocusSession(
+    { mode: "focus", startTime: todayStart, endTime: todayStart + 25 * 60_000, completed: true },
+    fsNow,
+    "fs-2",
+  );
+  assert.equal(soloSession.associatedTaskId, undefined, "no task association when none given");
+
+  // Local date helpers
+  assert.equal(toLocalDateKey(todayStart), "2026-08-15", "local date key is the calendar day");
+  assert.equal(getLocalWeekStart(todayStart), "2026-08-10", "week starts on Monday");
+  assert.equal(getFocusPeriodRange("today", fsNow).startMs, todayStart, "today starts at midnight");
+
+  // Filtering: build sessions across days and periods
+  const sessions = [
+    focusSession, // 2026-08-15 (today)
+    createFocusSession(
+      { mode: "focus", startTime: todayStart - FS_DAY_MS + 3_600_000, endTime: todayStart - FS_DAY_MS + 3_600_000 + 25 * 60_000, completed: true },
+      fsNow,
+      "fs-3",
+    ), // 2026-08-14 (this week)
+    createFocusSession(
+      { mode: "focus", startTime: todayStart - 8 * FS_DAY_MS, endTime: todayStart - 8 * FS_DAY_MS + 25 * 60_000, completed: true },
+      fsNow,
+      "fs-4",
+    ), // 2026-08-07 (last week)
+    createFocusSession(
+      { mode: "shortBreak", startTime: todayStart, endTime: todayStart + 5 * 60_000, completed: false },
+      fsNow,
+      "fs-5",
+    ), // today, partial
+  ];
+  assert.equal(filterFocusSessions(sessions, "today", fsNow).length, 2, "today filters to two sessions");
+  assert.equal(filterFocusSessions(sessions, "week", fsNow).length, 3, "this week filters to three (14th + 15th)");
+  assert.equal(filterFocusSessions(sessions, "month", fsNow).length, 4, "this month includes last week's session");
+  assert.equal(filterFocusSessions(sessions, "all", fsNow).length, 4, "all time includes everything");
+
+  // Aggregation: totals, daily, weekly
+  const todayFiltered = filterFocusSessions(sessions, "today", fsNow);
+  const todayTotals = getFocusTotals(todayFiltered);
+  assert.equal(todayTotals.count, 2, "today has two sessions");
+  assert.equal(todayTotals.completedCount, 1, "today has one completed session");
+  assert.equal(todayTotals.totalDurationMs, 30 * 60_000, "today totals 30 minutes (25 focus + 5 partial)");
+  const daily = getFocusDailyTotals(sessions);
+  assert.equal(daily[0].date, "2026-08-15", "daily totals list newest day first");
+  assert.equal(daily.length, 3, "daily totals span three distinct days");
+  const weekly = getFocusWeeklyTotals(sessions);
+  assert.equal(weekly[0].weekStart, "2026-08-10", "weekly totals list newest week first");
+  assert.equal(formatFocusDuration(25 * 60_000), "25 min", "formats minutes");
+  assert.equal(formatFocusDuration(65 * 60_000), "1 h 5 min", "formats hours and minutes");
+
+  // Persistence: round-trips through the dedicated store
+  await clearFocusSessions();
+  assert.deepEqual(await getAllFocusSessions(), [], "empty focus store returns []");
+  await saveFocusSession(focusSession);
+  await saveFocusSession(soloSession);
+  const stored = await getFocusSession("fs-1");
+  assert.deepEqual(stored, focusSession, "a focus session round-trips intact");
+  const all = await getAllFocusSessions();
+  assert.equal(all.length, 2, "store keeps all sessions");
+  assert.equal(all[0].id, "fs-2", "getAllFocusSessions returns newest first");
+  await clearFocusSessions();
+  assert.deepEqual(await getAllFocusSessions(), [], "clearing removes every session");
+
+  // Empty states: no sessions → empty filters, zero totals
+  assert.equal(filterFocusSessions([], "all", fsNow).length, 0, "empty store filters to none");
+  assert.deepEqual(getFocusTotals([]), { count: 0, completedCount: 0, totalDurationMs: 0 }, "empty totals are zeroed");
+  assert.deepEqual(getFocusDailyTotals([]), [], "no daily totals when empty");
+
   console.log(
-    "✓ persistence verified: CRUD, completions, errors, SSR guard, habit create/edit/lifecycle & validation + completion behavior + scheduling + dashboard relevance + streak engine + grace days + task domain & repository + habit statistics + task domain/lifecycle/validation + recurring tasks + Today view + unified calendar + productivity score + weekly insights + pomodoro timer",
+    "✓ persistence verified: CRUD, completions, errors, SSR guard, habit create/edit/lifecycle & validation + completion behavior + scheduling + dashboard relevance + streak engine + grace days + task domain & repository + habit statistics + task domain/lifecycle/validation + recurring tasks + Today view + unified calendar + productivity score + weekly insights + pomodoro timer + focus sessions",
   );
 }
 

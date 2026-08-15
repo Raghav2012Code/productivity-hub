@@ -29,6 +29,9 @@ Status document for the current state of the application. It reflects what is im
 - Start, pause, resume, reset, and skip-break controls
 - Automatic cycling: every fourth focus session is followed by a long break
 - Active session persisted in IndexedDB; reloads resume the timer from its anchor timestamps
+- Focus-session history: completed sessions recorded as first-class entities
+- History page with Today / This week / This month / All time filters
+- Daily and weekly totals, completed-session count, and optional task association
 
 ## Explicitly out of scope
 

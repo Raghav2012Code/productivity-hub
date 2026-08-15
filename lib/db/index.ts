@@ -13,4 +13,10 @@ export {
   clearActiveSession,
   ACTIVE_SESSION_ID,
 } from "./pomodoro";
-export { getDB, isIndexedDBAvailable, DB_NAME, HABIT_STORE, TASK_STORE, POMODORO_STORE } from "./client";
+export {
+  getAllFocusSessions,
+  getFocusSession,
+  saveFocusSession,
+  clearFocusSessions,
+} from "./focus";
+export { getDB, isIndexedDBAvailable, DB_NAME, HABIT_STORE, TASK_STORE, POMODORO_STORE, FOCUS_STORE } from "./client";

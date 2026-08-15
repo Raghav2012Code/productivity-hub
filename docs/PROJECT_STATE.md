@@ -41,7 +41,8 @@ public/           # static assets
 | Daily productivity score | `61ea10c` | `lib/productivity.ts` |
 | Weekly insights | `eed9f49`, `2bebe63`, `57c4a94`, `fb24245` | `lib/insights.ts` |
 | Analytics dashboard | `db7d21d` | `lib/analytics.ts`, `components/productivity/` |
-| Pomodoro timer | this phase | `lib/pomodoro.ts`, `hooks/use-pomodoro.ts`, `components/pomodoro/` |
+| Pomodoro timer | `6ede256` | `lib/pomodoro.ts`, `hooks/use-pomodoro.ts`, `components/pomodoro/` |
+| Focus sessions | this phase | `lib/focus.ts`, `lib/db/focus.ts`, `components/pomodoro/focus-history-view.tsx` |
 
 ## Routes
 
@@ -55,6 +56,7 @@ public/           # static assets
 | `/habits/[id]/edit` | Edit habit | `HabitForm` |
 | `/tasks` | Tasks list | `TasksListView` |
 | `/focus` | Pomodoro timer | `PomodoroView` |
+| `/focus/history` | Focus-session history | `FocusHistoryView` |
 | `/calendar` | Unified calendar | `CalendarView` |
 | `/statistics` | Habit statistics | `StatisticsView` |
 | `/productivity` | Analytics dashboard | `ProductivityView` |
@@ -71,18 +73,20 @@ public/           # static assets
 - **`lib/insights.ts`** — weekly window aggregates, best/lowest day, per-habit weekly consistency, priority distribution, week-over-week trends.
 - **`lib/analytics.ts`** — analytics dashboard aggregate: activity heatmap, habit/task distributions, rankings, weekly + monthly trends, rule-based insights.
 - **`lib/pomodoro.ts`** — pure timer engine: modes, state machine (idle/running/paused/completed), start/pause/resume/reset/skip, cycle (4 focus → long break), derived elapsed/remaining/progress.
+- **`lib/focus.ts`** — focus-session history domain: `createFocusSession`, period filtering (today/week/month/all), daily/weekly totals, duration/time formatters.
 - **`lib/theme.tsx` + `lib/theme-utils.ts`** — light/dark/system theming with FOUC guard.
 - **`lib/dates.ts`** — local-date helpers (Monday-start weeks, `YYYY-MM-DD` keys; UTC deliberately avoided).
 
 ## Persistence schema
 
-IndexedDB (`DB_VERSION = 3`, `lib/db/client.ts`):
+IndexedDB (`DB_VERSION = 4`, `lib/db/client.ts`):
 
 | Store | Key | Shape |
 | --- | --- | --- |
 | `habits` | `id` (uuid) | `Habit` — completions nested |
 | `tasks` | `id` (uuid) | `Task` — due date, recurrence tagged union |
 | `pomodoro` | `"active"` (fixed) | `PomodoroSession` — mode, status, duration, anchors; no derived fields |
+| `focusSessions` | `id` (uuid) | `FocusSession` — append-only history; separate from timer state |
 
 Only source state is persisted. Derived values (streaks, scores, remaining timer time, progress) are computed on demand and never stored. Domain modules never touch IndexedDB directly — they go through the `lib/db/` repository functions.
 
@@ -108,13 +112,14 @@ No test framework is installed by design; `verify:persistence` is the regression
 
 ## Current position
 
-- **Completed phases:** foundation → habits (CRUD/scheduling/streaks/grace/history/dashboard) → tasks + Today + recurring → overview (calendar/statistics/theme/productivity score) → weekly insights → analytics dashboard → Pomodoro timer.
-- **Current phase:** Phase 4.1 (Pomodoro timer) — implemented. Next per the roadmap: focus analytics / session insights (out of V1 scope).
+- **Completed phases:** foundation → habits (CRUD/scheduling/streaks/grace/history/dashboard) → tasks + Today + recurring → overview (calendar/statistics/theme/productivity score) → weekly insights → analytics dashboard → Pomodoro timer → focus-session history.
+- **Current phase:** Phase 4.2 (Focus sessions) — implemented. Next per the roadmap: focus analytics / session insights (out of V1 scope).
 
 ## Known limitations
 
 - No notifications, sounds, or browser-tab title updates for the timer.
-- The Pomodoro cycle does not persist completed-session history — only the active session.
+- Focus-session history records only completed focus sessions; abandoned/partial focus sessions are not recorded (only breaks can record `completed: false` via the model).
+- The timer's `startedAt` is the session creation time; recorded `startTime` is reconstructed from the planned duration so `duration = end − start`.
 - Analytics insights are rule-based only (no AI, by design).
 - No authentication, cloud sync, or multi-device support (V1 is local-first).
 - The `verify:persistence` script's earlier "same-day recurring" check was made date-independent; it previously flaked on non-08-14 runs.
