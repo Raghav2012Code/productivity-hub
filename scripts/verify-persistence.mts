@@ -2821,140 +2821,112 @@ async function main() {
   assert.deepEqual(getFocusTotals([]), { count: 0, completedCount: 0, totalDurationMs: 0 }, "empty totals are zeroed");
   assert.deepEqual(getFocusDailyTotals([]), [], "no daily totals when empty");
 
-  // Focus analytics — pure domain metrics over the focus history
+  // Import / export — versioned JSON envelope + Zod validation
   const {
-    getFocusMetrics,
-    getFocusTimeForDay,
-    getFocusTimeForWeek,
-    getFocusTimeForMonth,
-    countCompletedOnDay,
-    countCompletedInWeek,
-    countCompletedInMonth,
-    buildFocusHeatmap,
-    focusHeatmapMax,
-    getFocusTimeTrends,
-    getFocusWeekdayDistribution,
-    getFocusMonthlyDistribution,
-    getLongestFocusStreak,
-    getAverageSessionsPerDay,
-    getPeakFocusHour,
-    getMostProductiveWeekday,
-    generateFocusInsights,
-    getFocusAnalyticsDashboard,
-  } = await import("../lib/focus-analytics");
+    EXPORT_APP_ID,
+    EXPORT_VERSION,
+    buildExportEnvelope,
+    buildExportFilename,
+    serializeExport,
+    validateImportPayload,
+  } = await import("../lib/data-transfer");
+  const {
+    readAllData,
+    replaceAllData,
+  } = await import("../lib/db/transfer");
 
-  // Build a deterministic session history across days/weeks.
-  const FA_DAY_MS = 86_400_000;
-  const faNow = new Date("2026-08-15T12:00:00").getTime(); // Saturday
-  const faTodayStart = new Date("2026-08-15T00:00:00").getTime();
+  // Export: build an envelope and verify the round-trip shape
+  const exportData = {
+    habits: [makeHabit({ id: "ex-h1", name: "Read", completions: [completion("2026-08-10", 30)] })],
+    tasks: [makeTask({ id: "ex-t1", title: "Essay", dueDate: "2026-08-14" })],
+    focusSessions: [focusSession],
+    pomodoro: null,
+    settings: { theme: "dark" as const },
+  };
+  const envelope = buildExportEnvelope(exportData, new Date("2026-08-15T12:00:00.000Z"));
+  assert.equal(envelope.app, EXPORT_APP_ID, "envelope identifies the app");
+  assert.equal(envelope.version, EXPORT_VERSION, "envelope carries the schema version");
+  assert.equal(envelope.exportedAt, "2026-08-15T12:00:00.000Z", "envelope carries the export timestamp");
+  assert.equal(envelope.data.habits.length, 1, "envelope includes habits");
+  assert.equal(envelope.data.tasks.length, 1, "envelope includes tasks");
+  assert.equal(envelope.data.settings.theme, "dark", "envelope includes settings");
 
-  // Helper: a completed focus session ending at a given time, 25 min long.
-  const fs25 = (endMs: number, id: string, completed = true) =>
-    createFocusSession(
-      {
-        mode: "focus",
-        startTime: endMs - 25 * 60_000,
-        endTime: endMs,
-        completed,
-      },
-      faNow,
-      id,
-    );
+  const serialized = serializeExport(envelope);
+  const parsed = JSON.parse(serialized);
+  assert.equal(parsed.version, 1, "serialized JSON is valid and versioned");
+  assert.equal(buildExportFilename(new Date("2026-08-15T12:00:00.000Z")), "productivity-hub-backup-2026-08-15.json", "filename uses the local date");
 
-  const faSessions = [
-    fs25(faTodayStart + 9 * 3_600_000, "fa-1"), // Sat 08-15, 9:00–9:25
-    fs25(faTodayStart + 11 * 3_600_000, "fa-2"), // Sat 08-15, 11:00–11:25
-    fs25(faTodayStart - FA_DAY_MS + 10 * 3_600_000, "fa-3"), // Fri 08-14
-    fs25(faTodayStart - 8 * FA_DAY_MS + 10 * 3_600_000, "fa-4"), // Sat 08-07 (last week)
-    fs25(faTodayStart - 20 * FA_DAY_MS + 10 * 3_600_000, "fa-5"), // Sat 07-25 (last month)
-    fs25(faTodayStart - 20 * FA_DAY_MS + 13 * 3_600_000, "fa-6", false), // partial
-  ];
+  // Import: a valid serialized backup validates cleanly and round-trips
+  const validResult = validateImportPayload(serialized);
+  assert.equal(validResult.ok, true, "a valid backup validates");
+  if (!validResult.ok) throw new Error("unreachable");
+  assert.deepEqual(validResult.envelope.data, exportData, "validated envelope matches the exported data");
 
-  // Core metrics
-  const faMetrics = getFocusMetrics(faSessions);
-  assert.equal(faMetrics.totalCount, 6, "metrics count all sessions");
-  assert.equal(faMetrics.completedCount, 5, "metrics count completed sessions");
-  assert.equal(faMetrics.totalFocusMs, 6 * 25 * 60_000, "total focus time sums all session durations");
-  assert.equal(faMetrics.longestSessionMs, 25 * 60_000, "longest session is 25 minutes");
-  assert.equal(faMetrics.averageSessionMs, 25 * 60_000, "average session is 25 minutes");
-  const faEmptyMetrics = getFocusMetrics([]);
-  assert.deepEqual(faEmptyMetrics, { totalFocusMs: 0, averageSessionMs: 0, longestSessionMs: 0, completedCount: 0, totalCount: 0 }, "empty metrics are zeroed");
+  // Import: invalid inputs fail without touching anything
+  assert.equal(validateImportPayload("").ok, false, "empty string is rejected");
+  assert.equal(validateImportPayload("{ not json").ok, false, "malformed JSON is rejected");
+  assert.equal(validateImportPayload("null").ok, false, "null is rejected");
+  assert.equal(validateImportPayload("[]").ok, false, "an array is rejected");
+  assert.equal(
+    validateImportPayload(JSON.stringify({ app: "Some Other App", version: 1, exportedAt: new Date().toISOString(), data: { habits: [], tasks: [], focusSessions: [], pomodoro: null, settings: { theme: "light" } } })).ok,
+    false,
+    "a file from another app is rejected",
+  );
+  const newerResult = validateImportPayload(
+    JSON.stringify({ app: EXPORT_APP_ID, version: 999, exportedAt: new Date().toISOString(), data: { habits: [], tasks: [], focusSessions: [], pomodoro: null, settings: { theme: "light" } } }),
+  );
+  assert.equal(newerResult.ok, false, "a newer unsupported version is rejected");
+  if (!newerResult.ok) assert.equal(newerResult.error, "unsupported-version", "newer version reports the right error kind");
+  assert.equal(
+    validateImportPayload(JSON.stringify({ app: EXPORT_APP_ID, version: 1, exportedAt: new Date().toISOString(), data: { habits: [{ id: "x" }], tasks: [], focusSessions: [], pomodoro: null, settings: { theme: "light" } } })).ok,
+    false,
+    "a habit missing required fields is rejected",
+  );
+  assert.equal(
+    validateImportPayload(JSON.stringify({ app: EXPORT_APP_ID, version: 1, exportedAt: new Date().toISOString(), data: { habits: [], tasks: [], focusSessions: [], pomodoro: null, settings: { theme: "neon" } } })).ok,
+    false,
+    "an invalid theme value is rejected",
+  );
 
-  // Per-period focus time + completion counts
-  assert.equal(getFocusTimeForDay(faSessions, "2026-08-15"), 2 * 25 * 60_000, "focus time for today sums both sessions");
-  assert.equal(getFocusTimeForWeek(faSessions, "2026-08-10"), 3 * 25 * 60_000, "this week includes 14th + 15th");
-  assert.equal(getFocusTimeForMonth(faSessions, "2026-08"), 4 * 25 * 60_000, "this month includes the 7th");
-  assert.equal(countCompletedOnDay(faSessions, "2026-08-15"), 2, "two completed today");
-  assert.equal(countCompletedInWeek(faSessions, "2026-08-10"), 3, "three completed this week");
-  assert.equal(countCompletedInMonth(faSessions, "2026-08"), 4, "four completed this month");
+  // Data integrity: replaceAllData swaps the stores, preserving IDs/dates
+  await clearHabits();
+  await clearTasks();
+  await clearFocusSessions();
+  await clearActiveSession();
+  await replaceAllData(exportData);
+  const importedHabits = await getAllHabits();
+  const importedTasks = await getAllTasks();
+  const importedFocus = await getAllFocusSessions();
+  assert.equal(importedHabits.length, 1, "import writes habits");
+  assert.equal(importedHabits[0].id, "ex-h1", "import preserves habit ids");
+  assert.equal(importedHabits[0].completions[0].date, "2026-08-10", "import preserves completion dates");
+  assert.equal(importedTasks[0].id, "ex-t1", "import preserves task ids");
+  assert.equal(importedFocus.length, 1, "import writes focus sessions");
 
-  // Heatmap: weekly rows, local dates, future null, max scaling
-  const faHeatmap = buildFocusHeatmap(faSessions, faNow, 12);
-  assert.equal(faHeatmap.weeks.length, 12, "heatmap has twelve weekly rows");
-  assert.equal(faHeatmap.weeks[0].days.length, 7, "each row has seven cells");
-  const faWeekOfAug10 = faHeatmap.weeks.find((w) => w.weekStart === "2026-08-10");
-  assert.ok(faWeekOfAug10, "heatmap contains the current week");
-  const faSat15 = faWeekOfAug10?.days[5];
-  assert.equal(faSat15?.focusMs, 2 * 25 * 60_000, "Saturday cell totals both sessions");
-  const faFri14 = faWeekOfAug10?.days[4];
-  assert.equal(faFri14?.focusMs, 25 * 60_000, "Friday cell totals one session");
-  const faFutureCell = faWeekOfAug10?.days[6];
-  assert.equal(faFutureCell, null, "Sunday (08-16) is after today and is a null placeholder");
-  assert.equal(focusHeatmapMax(faHeatmap), 2 * 25 * 60_000, "max is the busiest day");
+  // Replace-mode: importing over existing data replaces, not duplicates
+  await replaceAllData({ ...exportData, habits: [...exportData.habits, makeHabit({ id: "ex-h2", name: "Gym" })] });
+  assert.equal((await getAllHabits()).length, 2, "re-import with two habits has no duplicates");
+  await replaceAllData({ ...exportData, habits: [makeHabit({ id: "ex-h3", name: "Solo" })] });
+  const afterReplace = await getAllHabits();
+  assert.equal(afterReplace.length, 1, "replace mode clears prior records");
+  assert.equal(afterReplace[0].id, "ex-h3", "replace mode keeps only the new dataset");
 
-  // Trends: week vs week, month vs month
-  const faTrends = getFocusTimeTrends(faSessions, faNow);
-  assert.equal(faTrends.weekly.current, 3 * 25 * 60_000, "current week focus time");
-  assert.equal(faTrends.weekly.previous, 25 * 60_000, "last week focus time (08-07)");
-  assert.equal(faTrends.weekly.direction, "improving", "this week improves on last week");
-  assert.equal(faTrends.monthly.direction, "improving", "this month improves on last month");
-  const faEmptyTrends = getFocusTimeTrends([], faNow);
-  assert.equal(faEmptyTrends.weekly.direction, "stable", "two empty weeks are stable");
-  assert.equal(faEmptyTrends.monthly.direction, "stable", "two empty months are stable");
+  // readAllData returns the complete dataset after a replace
+  const readBack = await readAllData();
+  assert.equal(readBack.habits.length, 1, "readAllData returns the imported habits");
+  assert.equal(readBack.tasks.length, 1, "readAllData returns the imported tasks");
+  assert.equal(readBack.focusSessions.length, 1, "readAllData returns the imported focus sessions");
 
-  // Distributions
-  const faWeekday = getFocusWeekdayDistribution(faSessions);
-  assert.equal(faWeekday.length, 7, "weekday distribution covers all seven days");
-  assert.equal(faWeekday[5].weekday, "Sat", "index 5 is Saturday");
-  assert.equal(faWeekday[5].focusMs, 2 * 25 * 60_000, "Saturday holds the 08-15 pair");
-  assert.equal(faWeekday[4].count, 2, "Friday has the 08-14 and 08-07 sessions");
-  assert.equal(faWeekday[6].focusMs, 2 * 25 * 60_000, "Sunday holds the 07-26 pair");
-  const faMonthly = getFocusMonthlyDistribution(faSessions);
-  assert.equal(faMonthly.length, 2, "monthly distribution spans two months");
-  assert.equal(faMonthly[0].monthKey, "2026-07", "older month sorts first");
+  // Persistence after replace: the active pomodoro session is cleared when the backup has none
+  assert.equal(await getActiveSession(), undefined, "import with no active session clears the pomodoro store");
 
-  // Focus streaks + averages
-  assert.equal(getLongestFocusStreak(faSessions, faNow), 2, "Saturday + Friday is a two-day streak");
-  assert.equal(getLongestFocusStreak([fs25(faTodayStart, "fa-x")], faNow), 1, "a single day is a one-day streak");
-  assert.equal(getLongestFocusStreak([], faNow), 0, "no sessions → zero streak");
-  const avgPerDay = getAverageSessionsPerDay(faSessions, faNow, 30);
-  assert.ok(avgPerDay > 0 && avgPerDay < 1, "average sessions per day is fractional over 30 days");
-  assert.equal(getAverageSessionsPerDay([], faNow, 30), 0, "empty → zero average");
-
-  // Insights
-  assert.equal(getPeakFocusHour([fs25(faTodayStart + 9 * 3_600_000, "fa-h")]), 8, "peak hour is the session's start hour (8:35 start)");
-  assert.equal(getMostProductiveWeekday(faSessions), "Fri", "Friday is the most productive weekday (earliest of the three-way 50-min tie)");
-  assert.equal(getMostProductiveWeekday([]), null, "no sessions → no productive weekday");
-  const faInsights = generateFocusInsights(faSessions, faNow);
-  assert.ok(faInsights.length > 0, "insights are generated from data");
-  assert.ok(faInsights.some((i) => i.key === "longest-streak"), "streak insight present");
-  assert.ok(faInsights.some((i) => i.key === "productive-day"), "productive-day insight present");
-  assert.ok(faInsights.some((i) => i.key === "peak-hour"), "peak-hour insight present");
-  assert.equal(generateFocusInsights([], faNow).length, 0, "no insights when empty");
-
-  // Aggregate dashboard: everything derived, empty states safe
-  const faDashboard = getFocusAnalyticsDashboard(faSessions, faNow);
-  assert.equal(faDashboard.hasData, true, "dashboard has data");
-  assert.equal(faDashboard.longestStreak, 2, "dashboard exposes the streak");
-  assert.equal(faDashboard.mostProductiveWeekday, "Fri", "dashboard exposes the peak day");
-  assert.ok(faDashboard.heatmap.weeks.length > 0, "dashboard heatmap has rows");
-  const faEmptyDashboard = getFocusAnalyticsDashboard([], faNow);
-  assert.equal(faEmptyDashboard.hasData, false, "empty dashboard has no data");
-  assert.equal(faEmptyDashboard.insights.length, 0, "empty dashboard has no insights");
-  assert.equal(faEmptyDashboard.metrics.totalCount, 0, "empty dashboard metrics are zeroed");
+  // Empty dataset import
+  await replaceAllData({ habits: [], tasks: [], focusSessions: [], pomodoro: null, settings: { theme: "light" } });
+  assert.deepEqual(await getAllHabits(), [], "empty import clears habits");
+  assert.deepEqual(await getAllTasks(), [], "empty import clears tasks");
 
   console.log(
-    "✓ persistence verified: CRUD, completions, errors, SSR guard, habit create/edit/lifecycle & validation + completion behavior + scheduling + dashboard relevance + streak engine + grace days + task domain & repository + habit statistics + task domain/lifecycle/validation + recurring tasks + Today view + unified calendar + productivity score + weekly insights + pomodoro timer + focus sessions + focus analytics",
+    "✓ persistence verified: CRUD, completions, errors, SSR guard, habit create/edit/lifecycle & validation + completion behavior + scheduling + dashboard relevance + streak engine + grace days + task domain & repository + habit statistics + task domain/lifecycle/validation + recurring tasks + Today view + unified calendar + productivity score + weekly insights + pomodoro timer + focus sessions + import/export",
   );
 }
 

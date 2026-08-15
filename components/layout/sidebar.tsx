@@ -4,6 +4,7 @@ import Link from "next/link"
 import { usePathname } from "next/navigation"
 import { NAV_ITEMS } from "./nav-config"
 import { ThemeToggle } from "./theme-toggle"
+import { DataTransfer } from "./data-transfer"
 import { cn } from "@/lib/utils"
 
 /**
@@ -43,6 +44,7 @@ export function Sidebar() {
         </nav>
         <div className="mt-auto">
           <ThemeToggle />
+          <DataTransfer />
         </div>
       </div>
     </aside>
