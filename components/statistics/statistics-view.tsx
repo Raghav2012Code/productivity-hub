@@ -10,6 +10,7 @@ import {
 } from "@/lib/statistics"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { ChartBar } from "@/components/charts/chart-bar"
 import { cn } from "@/lib/utils"
 
 /**
@@ -101,6 +102,100 @@ export function StatisticsView() {
           {performance.map((stat) => (
             <HabitPerformanceCard key={stat.habitId} stat={stat} />
           ))}
+        </div>
+      </section>
+
+      <section aria-label="Charts" className="grid gap-3">
+        <h2 className="text-sm font-medium text-muted-foreground">Charts</h2>
+        <div className="grid gap-2.5 sm:grid-cols-2">
+          <Card size="sm" className="rounded-2xl">
+            <CardHeader className="gap-0.5">
+              <CardTitle>Weekly completion</CardTitle>
+              <p className="text-xs text-muted-foreground">
+                Successful completions this week, per habit.
+              </p>
+            </CardHeader>
+            <CardContent>
+              <ChartBar
+                data={performance.map((stat) => ({
+                  label: stat.name,
+                  value: stat.successfulThisWeek,
+                }))}
+                config={{
+                  value: { label: "Completed", color: "var(--primary)" },
+                }}
+                className="h-48"
+              />
+            </CardContent>
+          </Card>
+
+          <Card size="sm" className="rounded-2xl">
+            <CardHeader className="gap-0.5">
+              <CardTitle>Monthly completion</CardTitle>
+              <p className="text-xs text-muted-foreground">
+                Successful completions this month, per habit.
+              </p>
+            </CardHeader>
+            <CardContent>
+              <ChartBar
+                data={performance.map((stat) => ({
+                  label: stat.name,
+                  value: stat.successfulThisMonth,
+                }))}
+                config={{
+                  value: { label: "Completed", color: "var(--primary)" },
+                }}
+                className="h-48"
+              />
+            </CardContent>
+          </Card>
+
+          <Card size="sm" className="rounded-2xl">
+            <CardHeader className="gap-0.5">
+              <CardTitle>Habit comparison</CardTitle>
+              <p className="text-xs text-muted-foreground">
+                Completion rate (%) per habit.
+              </p>
+            </CardHeader>
+            <CardContent>
+              <ChartBar
+                data={performance.map((stat) => ({
+                  label: stat.name,
+                  value: stat.completionRate ?? 0,
+                }))}
+                config={{
+                  value: { label: "Rate", color: "var(--primary)" },
+                }}
+                formatValue={(value) => `${value}%`}
+                className="h-48"
+              />
+            </CardContent>
+          </Card>
+
+          <Card size="sm" className="rounded-2xl">
+            <CardHeader className="gap-0.5">
+              <CardTitle>Streak comparison</CardTitle>
+              <p className="text-xs text-muted-foreground">
+                Current vs longest streak per habit.
+              </p>
+            </CardHeader>
+            <CardContent>
+              <ChartBar
+                data={performance.map((stat) => ({
+                  label: stat.name,
+                  value: stat.currentStreak,
+                  value2: stat.longestStreak,
+                }))}
+                config={{
+                  value: { label: "Current", color: "var(--primary)" },
+                  value2: { label: "Longest", color: "var(--secondary)" },
+                }}
+                valueKey="value"
+                value2Key="value2"
+                className="h-48"
+              />
+            </CardContent>
+          </Card>
         </div>
       </section>
     </div>

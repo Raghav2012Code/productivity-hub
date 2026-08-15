@@ -9,8 +9,8 @@ import {
   toLocalDateKey,
 } from "@/lib/focus";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { ChartBar } from "@/components/charts/chart-bar";
 import { FocusHeatmapView } from "@/components/focus/analytics/focus-heatmap";
-import { FocusBarChart } from "@/components/focus/analytics/focus-bar-chart";
 import { FocusTrendCard } from "@/components/focus/analytics/focus-trend-card";
 import { FocusInsightList } from "@/components/focus/analytics/focus-insight-list";
 import { Timer } from "lucide-react";
@@ -152,12 +152,16 @@ export function FocusAnalyticsView() {
             <CardTitle>Last 14 days</CardTitle>
           </CardHeader>
           <CardContent>
-            <FocusBarChart
-              bars={focusTimeBars.map(({ date, focusMs }) => ({
+            <ChartBar
+              data={focusTimeBars.map(({ date, focusMs }) => ({
                 label: dayLabel(date),
-                value: focusMs,
-                display: formatShortMinutes(focusMs),
+                value: Math.round(focusMs / 60_000),
               }))}
+              config={{
+                value: { label: "Focus minutes", color: "var(--primary)" },
+              }}
+              formatValue={(value) => formatShortMinutes(value * 60_000)}
+              className="h-48"
             />
           </CardContent>
         </Card>
@@ -177,12 +181,16 @@ export function FocusAnalyticsView() {
               </p>
             </CardHeader>
             <CardContent>
-              <FocusBarChart
-                bars={weekdayDistribution.map((entry) => ({
+              <ChartBar
+                data={weekdayDistribution.map((entry) => ({
                   label: entry.weekday,
-                  value: entry.focusMs,
-                  display: formatShortMinutes(entry.focusMs),
+                  value: Math.round(entry.focusMs / 60_000),
                 }))}
+                config={{
+                  value: { label: "Focus minutes", color: "var(--primary)" },
+                }}
+                formatValue={(value) => formatShortMinutes(value * 60_000)}
+                className="h-48"
               />
             </CardContent>
           </Card>
@@ -194,16 +202,47 @@ export function FocusAnalyticsView() {
               </p>
             </CardHeader>
             <CardContent>
-              <FocusBarChart
-                bars={monthlyDistribution.map((entry) => ({
+              <ChartBar
+                data={monthlyDistribution.map((entry) => ({
                   label: monthLabel(entry.monthKey),
-                  value: entry.focusMs,
-                  display: formatShortMinutes(entry.focusMs),
+                  value: Math.round(entry.focusMs / 60_000),
                 }))}
+                config={{
+                  value: { label: "Focus minutes", color: "var(--primary)" },
+                }}
+                formatValue={(value) => formatShortMinutes(value * 60_000)}
+                className="h-48"
               />
             </CardContent>
           </Card>
         </div>
+      </section>
+
+      {/* Session-duration distribution */}
+      <section aria-label="Session duration distribution" className="grid gap-3">
+        <h2 className="text-sm font-medium text-muted-foreground">
+          Session duration
+        </h2>
+        <Card size="sm" className="rounded-2xl">
+          <CardHeader className="gap-0.5">
+            <CardTitle>Duration distribution</CardTitle>
+            <p className="text-xs text-muted-foreground">
+              Each session&apos;s duration in minutes.
+            </p>
+          </CardHeader>
+          <CardContent>
+            <ChartBar
+              data={durationDistribution(sessions).map((entry) => ({
+                label: entry.label,
+                value: entry.count,
+              }))}
+              config={{
+                value: { label: "Sessions", color: "var(--primary)" },
+              }}
+              className="h-48"
+            />
+          </CardContent>
+        </Card>
       </section>
 
       {/* Trends */}
@@ -225,6 +264,70 @@ export function FocusAnalyticsView() {
                 label="This month vs last month"
                 trend={trends.monthly}
                 formatValue={(ms) => formatFocusDuration(ms)}
+              />
+            </CardContent>
+          </Card>
+        </div>
+      </section>
+
+      {/* Focus comparisons */}
+      <section aria-label="Focus comparisons" className="grid gap-3">
+        <h2 className="text-sm font-medium text-muted-foreground">
+          Focus comparison
+        </h2>
+        <div className="grid gap-2.5 sm:grid-cols-2">
+          <Card size="sm" className="rounded-2xl">
+            <CardHeader className="gap-0.5">
+              <CardTitle>Weekly focus time</CardTitle>
+              <p className="text-xs text-muted-foreground">
+                This week vs last week.
+              </p>
+            </CardHeader>
+            <CardContent>
+              <ChartBar
+                data={[
+                  {
+                    label: "Focus",
+                    value: Math.round((trends.weekly.current ?? 0) / 60_000),
+                    value2: Math.round((trends.weekly.previous ?? 0) / 60_000),
+                  },
+                ]}
+                config={{
+                  value: { label: "This week", color: "var(--primary)" },
+                  value2: { label: "Last week", color: "var(--secondary)" },
+                }}
+                valueKey="value"
+                value2Key="value2"
+                formatValue={(value) => formatShortMinutes(value * 60_000)}
+                className="h-40"
+              />
+            </CardContent>
+          </Card>
+
+          <Card size="sm" className="rounded-2xl">
+            <CardHeader className="gap-0.5">
+              <CardTitle>Monthly focus time</CardTitle>
+              <p className="text-xs text-muted-foreground">
+                This month vs last month.
+              </p>
+            </CardHeader>
+            <CardContent>
+              <ChartBar
+                data={[
+                  {
+                    label: "Focus",
+                    value: Math.round((trends.monthly.current ?? 0) / 60_000),
+                    value2: Math.round((trends.monthly.previous ?? 0) / 60_000),
+                  },
+                ]}
+                config={{
+                  value: { label: "This month", color: "var(--primary)" },
+                  value2: { label: "Last month", color: "var(--secondary)" },
+                }}
+                valueKey="value"
+                value2Key="value2"
+                formatValue={(value) => formatShortMinutes(value * 60_000)}
+                className="h-40"
               />
             </CardContent>
           </Card>
@@ -281,4 +384,21 @@ function formatShortMinutes(ms: number): string {
   return totalMinutes >= 60
     ? `${Math.floor(totalMinutes / 60)}h`
     : `${totalMinutes}m`;
+}
+
+/** Buckets sessions by rounded duration in minutes (for the distribution chart). */
+function durationDistribution(
+  sessions: FocusSession[],
+): Array<{ label: string; count: number }> {
+  const byMinutes = new Map<number, number>();
+  for (const session of sessions) {
+    const minutes = Math.round(session.duration / 60_000);
+    byMinutes.set(minutes, (byMinutes.get(minutes) ?? 0) + 1);
+  }
+  return [...byMinutes.entries()]
+    .sort((a, b) => a[0] - b[0])
+    .map(([minutes, count]) => ({
+      label: `${minutes}m`,
+      count,
+    }));
 }

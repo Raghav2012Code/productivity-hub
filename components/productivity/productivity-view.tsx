@@ -16,7 +16,8 @@ import { getWeeklyInsights } from "@/lib/insights";
 import { getAnalyticsDashboard, type PeriodTrend } from "@/lib/analytics";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { ActivityChart } from "@/components/productivity/activity-chart";
+import { ChartBar } from "@/components/charts/chart-bar";
+import { ChartLine } from "@/components/charts/chart-line";
 import { Heatmap } from "@/components/productivity/heatmap";
 import { RankingList } from "@/components/productivity/ranking-list";
 import { DistributionList } from "@/components/productivity/distribution";
@@ -397,11 +398,16 @@ export function ProductivityView() {
                   </p>
                 </CardHeader>
                 <CardContent>
-                  <ActivityChart
-                    bars={insights.history.map((day) => ({
-                      date: day.date,
-                      score: day.score,
+                  <ChartLine
+                    data={insights.history.map((day) => ({
+                      label: shortDayLabel(day.date),
+                      value: day.score,
                     }))}
+                    config={{
+                      value: { label: "Score", color: "var(--primary)" },
+                    }}
+                    formatValue={(value) => `${value}`}
+                    className="h-40"
                   />
                 </CardContent>
               </Card>
@@ -436,7 +442,89 @@ export function ProductivityView() {
         )}
       </section>
 
-      {/* Section 5 — Trend analysis */}
+      {/* Section 5 — Productivity charts */}
+      <section aria-label="Productivity charts" className="grid gap-3">
+        <h2 className="text-sm font-medium text-muted-foreground">
+          Productivity charts
+        </h2>
+        <div className="grid gap-2.5 sm:grid-cols-2">
+          <Card size="sm" className="rounded-2xl">
+            <CardHeader className="gap-0.5">
+              <CardTitle>Weekly comparison</CardTitle>
+              <p className="text-xs text-muted-foreground">
+                This week vs last week.
+              </p>
+            </CardHeader>
+            <CardContent>
+              <ChartBar
+                data={[
+                  { label: "Score", value: analytics.weeklyTrends.score.current, value2: analytics.weeklyTrends.score.previous ?? 0 },
+                  { label: "Habits", value: analytics.weeklyTrends.habitsCompleted.current, value2: analytics.weeklyTrends.habitsCompleted.previous ?? 0 },
+                  { label: "Tasks", value: analytics.weeklyTrends.tasksCompleted.current, value2: analytics.weeklyTrends.tasksCompleted.previous ?? 0 },
+                  { label: "Overdue", value: analytics.weeklyTrends.overdue.current, value2: analytics.weeklyTrends.overdue.previous ?? 0 },
+                ]}
+                config={{
+                  value: { label: "This week", color: "var(--primary)" },
+                  value2: { label: "Last week", color: "var(--secondary)" },
+                }}
+                valueKey="value"
+                value2Key="value2"
+                className="h-48"
+              />
+            </CardContent>
+          </Card>
+
+          <Card size="sm" className="rounded-2xl">
+            <CardHeader className="gap-0.5">
+              <CardTitle>Monthly comparison</CardTitle>
+              <p className="text-xs text-muted-foreground">
+                This month vs last month.
+              </p>
+            </CardHeader>
+            <CardContent>
+              <ChartBar
+                data={[
+                  { label: "Score", value: analytics.monthlyTrends.score.current, value2: analytics.monthlyTrends.score.previous ?? 0 },
+                  { label: "Habits", value: analytics.monthlyTrends.habitsCompleted.current, value2: analytics.monthlyTrends.habitsCompleted.previous ?? 0 },
+                  { label: "Tasks", value: analytics.monthlyTrends.tasksCompleted.current, value2: analytics.monthlyTrends.tasksCompleted.previous ?? 0 },
+                  { label: "Overdue", value: analytics.monthlyTrends.overdue.current, value2: analytics.monthlyTrends.overdue.previous ?? 0 },
+                ]}
+                config={{
+                  value: { label: "This month", color: "var(--primary)" },
+                  value2: { label: "Last month", color: "var(--secondary)" },
+                }}
+                valueKey="value"
+                value2Key="value2"
+                className="h-48"
+              />
+            </CardContent>
+          </Card>
+
+          <Card size="sm" className="rounded-2xl">
+            <CardHeader className="gap-0.5">
+              <CardTitle>Score history</CardTitle>
+              <p className="text-xs text-muted-foreground">
+                Daily productivity score over the last 7 days.
+              </p>
+            </CardHeader>
+            <CardContent>
+              <ChartLine
+                data={insights.history.map((day) => ({
+                  label: shortDayLabel(day.date),
+                  value: day.score,
+                }))}
+                config={{
+                  value: { label: "Score", color: "var(--primary)" },
+                }}
+                formatValue={(value) => `${value}`}
+                className="h-40"
+              />
+            </CardContent>
+          </Card>
+        </div>
+      </section>
+
+      {/* Section 6 — Trend analysis */}
       <section aria-label="Trend analysis" className="grid gap-3">
         <h2 className="text-sm font-medium text-muted-foreground">
           Trend analysis
