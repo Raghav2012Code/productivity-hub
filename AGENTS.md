@@ -11,13 +11,15 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 # Productivity Hub — Agent Manual
 
 ## 1. Project overview
-A polished, student-focused productivity web app: habit tracking, task management, a daily dashboard, unified calendar, statistics, a productivity score, an analytics dashboard, and a Pomodoro focus system (timer, session history, and focus analytics). V1 is local-first; cloud sync/auth comes much later.
+A polished, student-focused productivity web app: habit tracking, task management, a daily dashboard, unified calendar, statistics, a productivity score, an analytics dashboard, a Pomodoro focus system (timer, session history, and focus analytics), an installable offline-capable PWA, versioned import/export, and per-habit reminder notifications. V1 is local-first; cloud sync/auth comes much later.
 
 ## 2. Technology stack
 - Next.js 16 (App Router, Turbopack) — no `src/` dir, `app/` at repo root
 - React 19 + TypeScript (strict)
 - Tailwind CSS v4 (CSS-first config; no `tailwind.config.*`)
 - shadcn/ui (`base-nova` style, Base UI) + Lucide icons
+- Recharts (shadcn chart primitives), `date-fns`, Sonner (toasts)
+- PWA via native manifest route (`app/manifest.ts`) + static service worker (`public/sw.js`); no `next-pwa`
 - Geist font via `next/font/google`
 - npm; deploy target: Vercel
 
@@ -73,6 +75,8 @@ A polished, student-focused productivity web app: habit tracking, task managemen
 - IndexedDB (`lib/db/`) holds four stores: `habits`, `tasks`, `pomodoro` (a single active timer session), and `focusSessions` (append-only focus history). Bump `DB_VERSION` in `lib/db/client.ts` when adding a store.
 - Only source state is persisted — derived values (streaks, scores, remaining timer time) are computed on demand and never stored.
 - Timer state and session history are separate stores: the `pomodoro` store holds the live session; the `focusSessions` store holds completed-session records.
+- Per-habit reminder config (`enabled` + local `HH:MM` time) lives on the `Habit` record in IndexedDB. The reminders master switch and fired-occurrence markers (`habitId:date:time`) are localStorage keys managed by `lib/notifications.ts`.
+- Reminders are foreground-only: the scheduler runs while the app is open; closed-app background delivery is not possible without push infrastructure and is not faked.
 - Do not couple domain code to a storage implementation; keep the interface swappable for later cloud sync.
 - No database, no backend, no auth in V1.
 

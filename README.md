@@ -21,6 +21,10 @@ Students juggle habits, assignments, and study sessions across scattered tools. 
 - **Focus** — a Pomodoro timer with focus sessions and short/long breaks; the active session survives page reloads, completed sessions build a filterable history, and focus analytics reveal your focus patterns.
 - **Dashboard** — a landing page summarizing your habits and what's on your plate.
 - **Theming** — light, dark, and system themes with local persistence.
+- **Charts** — Recharts visualizations across Statistics, Productivity, and Focus analytics.
+- **Reminders** — per-habit reminder notifications at a time you choose (foreground scheduler using the browser Notification API).
+- **Import/export** — versioned, validated JSON backups with a safe replace-mode import.
+- **PWA** — installable, offline-capable; your data works without a connection.
 - **Local-first storage** — all data lives in IndexedDB on your device; no account or network required.
 
 ## Technology stack
@@ -29,8 +33,10 @@ Students juggle habits, assignments, and study sessions across scattered tools. 
 - **React 19** + **TypeScript** (strict)
 - **Tailwind CSS v4** — CSS-first config, no `tailwind.config.*`
 - **shadcn/ui** — `base-nova` style on Base UI primitives
+- **Recharts** — charts (shadcn chart primitives); **date-fns** — dates; **Sonner** — toasts
 - **Lucide** — icons
 - **Geist** — typography via `next/font/google`
+- **PWA** — native manifest route + static service worker (no `next-pwa`)
 - **npm** — package manager; deploy target: Vercel
 
 ## Local development setup

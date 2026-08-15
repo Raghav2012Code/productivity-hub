@@ -20,6 +20,7 @@ Status document for the current state of the application. It reflects what is im
 - Statistics: per-habit completion rates, streaks, weekly/monthly metrics, aggregates, best habit
 - Daily productivity score (0–100) with a seven-day history
 - Analytics dashboard: activity heatmap, habit/task distributions, rankings, weekly/monthly trends, rule-based insights
+- Chart visualizations (Recharts) on Statistics, Productivity, and Focus analytics pages
 - Dashboard landing page and application shell (sidebar + bottom nav)
 - Theming: light, dark, and system, persisted locally
 
@@ -34,12 +35,17 @@ Status document for the current state of the application. It reflects what is im
 - Daily and weekly totals, completed-session count, and optional task association
 - Focus analytics: focus-time metrics, activity heatmap, week/month trends, weekday/monthly distributions, focus streaks, and rule-based insights
 
+### Platform
+- Installable PWA: manifest route (`app/manifest.ts`), 192/512/maskable/apple-touch icons, static service worker with app-shell caching, offline-first navigation fallback, and cache-first runtime assets
+- Native `Notification`-API reminders: per-habit `enabled` + local time, foreground scheduler (runs while the app is open), permission handling (granted/denied/unsupported), duplicate-prevention markers, service-worker notification click to focus/open the app
+- Versioned import/export: validated (Zod) JSON envelope with version gating; replace-mode import with confirmation
+- 404 page and theme-toggle dropdown fix
+
 ## Explicitly out of scope
 
 The following are not being implemented in V1:
 
-- Notifications
+- Background/closed-app notification delivery (requires push infrastructure; no backend in V1)
 - Sounds
-- Advanced analytics / chart libraries
 - Authentication and cloud sync (optional, much later)
-- PWA/mobile enhancements
+- Performance optimization, accessibility audit, deployment, and final UI polish (planned later phases)

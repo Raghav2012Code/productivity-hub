@@ -43,7 +43,13 @@ public/           # static assets
 | Analytics dashboard | `db7d21d` | `lib/analytics.ts`, `components/productivity/` |
 | Pomodoro timer | `6ede256` | `lib/pomodoro.ts`, `hooks/use-pomodoro.ts`, `components/pomodoro/` |
 | Focus sessions | `4d1a152` | `lib/focus.ts`, `lib/db/focus.ts`, `components/pomodoro/focus-history-view.tsx` |
-| Focus analytics | this phase | `lib/focus-analytics.ts`, `components/focus/analytics/` |
+| Focus analytics | `8a87466` | `lib/focus-analytics.ts`, `components/focus/analytics/` |
+| Chart visualizations | `21ca39d` | `components/ui/chart.tsx`, `components/charts/` |
+| date-fns + lucide-react + sonner | `02d4db6` | `lib/dates.ts`, `components/layout/toaster.tsx` |
+| PWA (offline support) | `3e41b59` | `app/manifest.ts`, `public/sw.js`, `public/icon-*.png` |
+| Theme dropdown fix + 404 | `a59b27f` | `components/layout/theme-toggle*.tsx`, `app/not-found.tsx` |
+| Versioned import/export | `793c5a3` | `lib/data-transfer.ts`, `lib/db/transfer.ts`, `components/layout/data-transfer.tsx` |
+| Habit reminder notifications | `7b38299` | `lib/notifications.ts`, `components/layout/notification-settings.tsx`, `app/settings/` |
 
 ## Routes
 
@@ -62,6 +68,8 @@ public/           # static assets
 | `/calendar` | Unified calendar | `CalendarView` |
 | `/statistics` | Habit statistics | `StatisticsView` |
 | `/productivity` | Analytics dashboard | `ProductivityView` |
+| `/settings` | Notification/reminder settings | `NotificationSettings` |
+| (404) | Not found | `app/not-found.tsx` |
 
 ## Domain modules
 
@@ -77,8 +85,11 @@ public/           # static assets
 - **`lib/pomodoro.ts`** — pure timer engine: modes, state machine (idle/running/paused/completed), start/pause/resume/reset/skip, cycle (4 focus → long break), derived elapsed/remaining/progress.
 - **`lib/focus.ts`** — focus-session history domain: `createFocusSession`, period filtering (today/week/month/all), daily/weekly totals, duration/time formatters.
 - **`lib/focus-analytics.ts`** — pure focus metrics: totals, averages, longest session, heatmap, week/month trends, weekday/monthly distributions, focus streaks, peak hour, rule-based insights.
+- **`lib/notifications.ts`** — notification/reminder domain: permission states, foreground scheduler (30s tick while the app is open), due-reminder calculation, persisted fired-occurrence markers (`habitId:date:time`), service-worker-routed display.
+- **`lib/data-transfer.ts`** — versioned import/export envelope (`app`/`version`/`exportedAt`/`data`), Zod validation of untrusted input, version gating.
+- **`lib/db/transfer.ts`** — `readAllData` (full dataset + theme) and `replaceAllData` (atomic multi-store replace for import).
 - **`lib/theme.tsx` + `lib/theme-utils.ts`** — light/dark/system theming with FOUC guard.
-- **`lib/dates.ts`** — local-date helpers (Monday-start weeks, `YYYY-MM-DD` keys; UTC deliberately avoided).
+- **`lib/dates.ts`** — local-date helpers built on `date-fns` (Monday-start weeks, `YYYY-MM-DD` keys; local semantics preserved, UTC deliberately avoided).
 
 ## Persistence schema
 
@@ -86,12 +97,14 @@ IndexedDB (`DB_VERSION = 4`, `lib/db/client.ts`):
 
 | Store | Key | Shape |
 | --- | --- | --- |
-| `habits` | `id` (uuid) | `Habit` — completions nested |
+| `habits` | `id` (uuid) | `Habit` — completions nested, optional `reminder` (`{ enabled, time }`) |
 | `tasks` | `id` (uuid) | `Task` — due date, recurrence tagged union |
 | `pomodoro` | `"active"` (fixed) | `PomodoroSession` — mode, status, duration, anchors; no derived fields |
 | `focusSessions` | `id` (uuid) | `FocusSession` — append-only history; separate from timer state |
 
 Only source state is persisted. Derived values (streaks, scores, remaining timer time, progress) are computed on demand and never stored. Domain modules never touch IndexedDB directly — they go through the `lib/db/` repository functions.
+
+localStorage keys (non-domain preferences): theme (`productivity-hub:theme`), reminders master switch + fired-occurrence markers (`lib/notifications.ts`), and import/export is fully covered by the versioned envelope.
 
 ## Design system
 
@@ -111,16 +124,17 @@ npm run build             # next build
 npm run verify:persistence  # tsx + fake-indexeddb smoke tests (all domain + persistence)
 ```
 
-No test framework is installed by design; `verify:persistence` is the regression suite. It covers habits, tasks, scheduling, streaks, grace days, statistics, calendar, productivity score, weekly insights, analytics, and the pomodoro engine + reload persistence.
+No test framework is installed by design; `verify:persistence` is the regression suite. It covers habits, tasks, scheduling, streaks, grace days, statistics, calendar, productivity score, weekly insights, analytics, the pomodoro engine + reload persistence, focus sessions, import/export, and notification scheduling + duplicate prevention.
 
 ## Current position
 
-- **Completed phases:** foundation → habits (CRUD/scheduling/streaks/grace/history/dashboard) → tasks + Today + recurring → overview (calendar/statistics/theme/productivity score) → weekly insights → analytics dashboard → Pomodoro timer → focus-session history → focus analytics.
-- **Current phase:** Phase 4.3 (Focus analytics) — implemented. The V1 feature set is complete per the roadmap.
+- **Completed phases:** foundation → habits (CRUD/scheduling/streaks/grace/history/dashboard) → tasks + Today + recurring → overview (calendar/statistics/theme/productivity score) → weekly insights → analytics dashboard → Pomodoro timer → focus-session history → focus analytics → charts → library integration (date-fns/lucide/sonner) → PWA → import/export → habit reminder notifications.
+- **Current phase:** Phase 5.4 (Notifications) — implemented. V1 feature set is complete per the roadmap; remaining phases (performance, accessibility, deployment, polish) are out of scope.
 
 ## Known limitations
 
-- No notifications, sounds, or browser-tab title updates for the timer.
+- **Reminders are foreground-only.** The scheduler runs while the app/PWA is open; closed-app background delivery requires push infrastructure and is not faked (no backend in V1).
+- Notifications depend on the browser Notification API: permission state is per-origin, unsupported browsers show a clear message, and OS-level display varies by platform.
 - Focus-session history records only completed focus sessions; abandoned/partial focus sessions are not recorded (only breaks can record `completed: false` via the model).
 - The timer's `startedAt` is the session creation time; recorded `startTime` is reconstructed from the planned duration so `duration = end − start`.
 - Analytics insights are rule-based only (no AI, by design).
