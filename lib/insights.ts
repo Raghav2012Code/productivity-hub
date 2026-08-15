@@ -7,7 +7,7 @@ import {
   isRecurringTask,
   isTaskOverdue,
 } from "./tasks";
-import { getWeeklyProductivityHistory } from "./productivity";
+import { getDailyProductivityScore, getWeeklyProductivityHistory } from "./productivity";
 
 /** Label used in `TaskPriorityDistribution`. */
 export type PriorityLabel = "High" | "Medium" | "Low";
@@ -34,12 +34,41 @@ export interface TaskPriorityDistribution {
   low: number;
 }
 
+/**
+ * Direction of a metric compared with the previous period. `flat` means the
+ * value is unchanged; `null` means the comparison is unavailable (e.g. no
+ * previous week of data).
+ */
+export type WeeklyTrend = "improving" | "stable" | "declining" | null;
+
+/** A labeled comparison of the current week against the previous week. */
+export interface WeekTrend {
+  /** Current-week value. */
+  current: number;
+  /** Previous-week value, or `null` when no previous week exists. */
+  previous: number | null;
+  /** Direction derived from `current` vs `previous` (higher is better). */
+  direction: WeeklyTrend;
+}
+
 /** The complete weekly insights payload. */
 export interface WeeklyInsights {
   /** Seven daily scores, oldest first, ending on the window's last day. */
   history: { date: string; score: number }[];
   /** Average of the seven daily scores (0–100), rounded. */
   averageScore: number;
+  /** Average current streak across active habits, rounded. */
+  averageHabitStreak: number;
+  /** Highest current streak across active habits (0 when none is active). */
+  bestStreak: number;
+  /** Score trend: current week vs previous week, or `null` when no previous week. */
+  scoreTrend: WeekTrend;
+  /** Habits-completed trend: current week vs previous week. */
+  habitsTrend: WeekTrend;
+  /** Tasks-completed trend: current week vs previous week. */
+  tasksTrend: WeekTrend;
+  /** Overdue-tasks trend: current week vs previous week (fewer is better). */
+  overdueTrend: WeekTrend;
   /** Highest-scoring day in the window (ties → most recent), or `undefined` when nothing scored. */
   mostProductiveDay: { date: string; score: number } | undefined;
   /** Lowest-scoring day in the window (ties → earliest), or `undefined` when nothing scored. */
@@ -240,6 +269,101 @@ function isTaskCompletedInWindow(task: Task, date: string): boolean {
 }
 
 /**
+ * Trend with a fixed window offset: compares the value over the 7 days ending
+ * at `date` with the 7 days ending 7 days earlier. `null` when no previous
+ * window exists, or when both windows are empty. Higher is better.
+ */
+function compareWindows(
+  habits: readonly Habit[],
+  tasks: readonly Task[],
+  date: string,
+  value: (habits: readonly Habit[], tasks: readonly Task[], end: string) => number,
+): WeekTrend {
+  const current = value(habits, tasks, date);
+  const previousEnd = addDays(date, -7);
+  const previous = value(habits, tasks, previousEnd);
+  if (previous === null || current === null) return { current, previous, direction: null };
+  if (current === 0 && previous === 0) return { current, previous, direction: null };
+  if (current === previous) return { current, previous, direction: "stable" };
+  return current > previous
+    ? { current, previous, direction: "improving" }
+    : { current, previous, direction: "declining" };
+}
+
+/**
+ * Trend where fewer is better (overdue tasks): inverted direction vs
+ * `compareWindows`. `null` when no previous window exists, or when both
+ * windows are empty.
+ */
+function compareWindowsLowerIsBetter(
+  habits: readonly Habit[],
+  tasks: readonly Task[],
+  date: string,
+  value: (habits: readonly Habit[], tasks: readonly Task[], end: string) => number,
+): WeekTrend {
+  const current = value(habits, tasks, date);
+  const previousEnd = addDays(date, -7);
+  const previous = value(habits, tasks, previousEnd);
+  if (previous === null || current === null) return { current, previous, direction: null };
+  if (current === 0 && previous === 0) return { current, previous, direction: null };
+  if (current === previous) return { current, previous, direction: "stable" };
+  return current < previous
+    ? { current, previous, direction: "improving" }
+    : { current, previous, direction: "declining" };
+}
+
+/** Successful habit completions in the 7-day window ending at `end`. */
+function habitsCompletedInWindow(
+  habits: readonly Habit[],
+  tasks: readonly Task[],
+  end: string,
+): number {
+  const window = getWeeklyWindow(end);
+  const windowSet = new Set(window);
+  return habits.reduce(
+    (sum, habit) =>
+      sum +
+      habit.completions.reduce(
+        (count, completion) =>
+          isValidLocalDate(completion.date) &&
+          windowSet.has(completion.date) &&
+          isHabitSuccessfulOnDate(habit, completion.date)
+            ? count + 1
+            : count,
+        0,
+      ),
+    0,
+  );
+}
+
+/** Non-archived tasks completed within the 7-day window ending at `end`. */
+function tasksCompletedInWindow(
+  habits: readonly Habit[],
+  tasks: readonly Task[],
+  end: string,
+): number {
+  const windowStart = addDays(end, -6);
+  return tasks.filter(
+    (task) =>
+      task.status !== "archived" &&
+      task.completedAt !== undefined &&
+      task.completedAt.slice(0, 10) >= windowStart &&
+      task.completedAt.slice(0, 10) <= end,
+  ).length;
+}
+
+/** Non-archived tasks that are overdue as of `end`. */
+function tasksOverdueAt(
+  habits: readonly Habit[],
+  tasks: readonly Task[],
+  end: string,
+): number {
+  return tasks.filter(
+    (task) => task.status !== "archived" && isTaskOverdue(task, end),
+  ).length;
+}
+
+/**
  * The full weekly insights payload — the single entry point the UI uses.
  * Pure and deterministic; `date` pins the window for tests.
  */
@@ -272,6 +396,22 @@ export function getWeeklyInsights(
             100,
         );
 
+  const activeHabits = habits.filter((habit) => habit.status === "active");
+  const averageHabitStreak =
+    activeHabits.length === 0
+      ? 0
+      : Math.round(
+          activeHabits.reduce(
+            (sum, habit) => sum + getHabitStatistics(habit, date).currentStreak,
+            0,
+          ) / activeHabits.length,
+        );
+  const bestStreak = activeHabits.reduce(
+    (max, habit) =>
+      Math.max(max, getHabitStatistics(habit, date).currentStreak),
+    0,
+  );
+
   const completedTasks = tasks
     .filter((task) => task.status !== "archived" && isTaskCompletedInWindow(task, date))
     .sort((a, b) => {
@@ -294,6 +434,22 @@ export function getWeeklyInsights(
   return {
     history,
     averageScore,
+    averageHabitStreak,
+    bestStreak,
+    scoreTrend: compareWindows(
+      habits,
+      tasks,
+      date,
+      (hs, ts, end) => getDailyProductivityScore(hs, ts, end).score,
+    ),
+    habitsTrend: compareWindows(habits, tasks, date, habitsCompletedInWindow),
+    tasksTrend: compareWindows(habits, tasks, date, tasksCompletedInWindow),
+    overdueTrend: compareWindowsLowerIsBetter(
+      habits,
+      tasks,
+      date,
+      tasksOverdueAt,
+    ),
     mostProductiveDay,
     leastProductiveDay,
     habits: habitsList,

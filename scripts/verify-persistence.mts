@@ -1750,7 +1750,8 @@ async function main() {
     assert.equal(dailyDone.status, "completed", "recurring task records a completed status");
     const dailyId = daily.id;
     assert.equal((await getAllTasks()).length, 1, "recurring tasks are a single source record, no duplicates");
-    const dailyNextDayAvailable = isTaskAvailableToday(dailyDone, "2026-08-14");
+    const dailyDoneDate = dailyDone.completedAt?.slice(0, 10) ?? todayLocalDate();
+    const dailyNextDayAvailable = isTaskAvailableToday(dailyDone, dailyDoneDate);
     assert.equal(dailyNextDayAvailable, false, "same-day recurring completes are not yet available the same day");
     assert.equal(
       saveTask,
@@ -2228,6 +2229,134 @@ async function main() {
   assert.equal(bestHabit?.habit.id, "ins-every", "best habit helper matches");
   const topPriority = getMostCompletedTaskPriority([insDone], "2026-08-14");
   assert.equal(topPriority, "High", "most completed priority helper matches");
+
+  // Weekly trends — current week vs previous week
+  // Perfect current week vs empty previous week → improving across the board
+  const perfectCurrentWeek: Habit[] = [
+    makeHabit({
+      id: "tr-current",
+      name: "Current",
+      createdAt: "2026-08-10T08:00:00.000Z",
+      frequency: { kind: "everyDay" },
+      target: { kind: "binary" },
+      completions: [
+        completion("2026-08-10"), completion("2026-08-11"), completion("2026-08-12"),
+        completion("2026-08-13"), completion("2026-08-14"), completion("2026-08-15"),
+        completion("2026-08-16"),
+      ],
+    }),
+  ];
+  const currentWeekTasks: Task[] = [
+    makeTask({
+      id: "tr-done",
+      title: "Done",
+      dueDate: "2026-08-14",
+      status: "completed",
+      completedAt: "2026-08-14T09:00:00.000Z",
+    }),
+  ];
+  const improvingInsights = getWeeklyInsights(perfectCurrentWeek, currentWeekTasks, "2026-08-16");
+  assert.equal(improvingInsights.scoreTrend.direction, "improving", "score improves vs an empty previous week");
+  assert.equal(improvingInsights.habitsTrend.direction, "improving", "habits improve vs an empty previous week");
+  assert.equal(improvingInsights.tasksTrend.direction, "improving", "tasks improve vs an empty previous week");
+  assert.equal(
+    improvingInsights.scoreTrend.previous,
+    0,
+    "the previous-week score is reported as 0",
+  );
+
+  // Declining: a strong previous week vs an empty current week
+  // Previous window (08-03..08-09) fully completed; current (08-10..08-16) empty.
+  const prevWeekHabit = makeHabit({
+    id: "tr-prev",
+    name: "Prev",
+    createdAt: "2026-08-01T08:00:00.000Z",
+    frequency: { kind: "everyDay" },
+    target: { kind: "binary" },
+    completions: [
+      completion("2026-08-03"), completion("2026-08-04"), completion("2026-08-05"),
+      completion("2026-08-06"), completion("2026-08-07"), completion("2026-08-08"),
+      completion("2026-08-09"),
+    ],
+  });
+  const decliningInsights = getWeeklyInsights([prevWeekHabit], [], "2026-08-16");
+  assert.equal(decliningInsights.scoreTrend.direction, "declining", "an empty week after data declines");
+  assert.equal(decliningInsights.habitsTrend.direction, "declining", "habit completions decline");
+  assert.equal(decliningInsights.habitsTrend.previous, 7, "the previous week's completions are preserved");
+
+  // Stable: identical completion counts in both weeks
+  const stableHabit = makeHabit({
+    id: "tr-stable",
+    name: "Stable",
+    createdAt: "2026-08-01T08:00:00.000Z",
+    frequency: { kind: "everyDay" },
+    target: { kind: "binary" },
+    completions: [
+      completion("2026-08-05"), completion("2026-08-06"), completion("2026-08-07"),
+      completion("2026-08-12"), completion("2026-08-13"), completion("2026-08-14"),
+    ],
+  });
+  const stableInsights = getWeeklyInsights([stableHabit], [], "2026-08-16");
+  assert.equal(stableInsights.habitsTrend.direction, "stable", "three completions in both weeks is stable");
+  assert.equal(stableInsights.habitsTrend.current, 3, "current week has three completions");
+  assert.equal(stableInsights.habitsTrend.previous, 3, "previous week has three completions");
+
+  // Overdue trend: fewer overdue tasks is an improvement
+  const overdueTrendInsights = getWeeklyInsights(
+    [],
+    [
+      makeTask({ id: "tr-over-1", title: "Old overdue", dueDate: "2026-08-01" }),
+      makeTask({ id: "tr-over-2", title: "Recent overdue", dueDate: "2026-08-12" }),
+      makeTask({ id: "tr-over-3", title: "New overdue", dueDate: "2026-08-15" }),
+    ],
+    "2026-08-16",
+  );
+  assert.equal(overdueTrendInsights.overdueTrend.direction, "declining", "more overdue tasks is a decline");
+  assert.equal(overdueTrendInsights.overdueTasks.length, 3, "all three overdue tasks are counted");
+
+  // Trend edge cases: no previous window → null direction; both windows empty → null
+  // A habit with no completions leaves both windows empty → null direction.
+  const noCompletionsHabit = makeHabit({
+    id: "tr-none",
+    name: "None",
+    createdAt: "2026-08-01T08:00:00.000Z",
+    frequency: { kind: "everyDay" },
+    target: { kind: "binary" },
+    completions: [],
+  });
+  const nullTrendInsights = getWeeklyInsights([noCompletionsHabit], [], "2026-08-10");
+  assert.equal(nullTrendInsights.habitsTrend.previous, 0, "both windows empty reports 0");
+  assert.equal(nullTrendInsights.habitsTrend.direction, null, "a null comparison has no direction");
+  const emptyBoth = getWeeklyInsights([], [], "2026-08-16");
+  assert.equal(emptyBoth.tasksTrend.direction, null, "two empty weeks have no trend");
+  assert.equal(emptyBoth.overdueTrend.direction, null, "no overdue in either week has no trend");
+  assert.equal(emptyBoth.scoreTrend.direction, null, "no score in either week has no trend");
+
+  // Phase 3.2 metrics: average habit streak, best streak, empty-state fallbacks
+  const streakPool = [
+    makeHabit({
+      id: "tr-streak-1",
+      name: "Streak 1",
+      createdAt: "2026-08-01T08:00:00.000Z",
+      frequency: { kind: "everyDay" },
+      target: { kind: "binary" },
+      completions: [completion("2026-08-14"), completion("2026-08-15"), completion("2026-08-16")],
+    }),
+    makeHabit({
+      id: "tr-streak-2",
+      name: "Streak 2",
+      createdAt: "2026-08-01T08:00:00.000Z",
+      frequency: { kind: "everyDay" },
+      target: { kind: "binary" },
+      completions: [completion("2026-08-16")],
+    }),
+  ];
+  const streakInsights = getWeeklyInsights(streakPool, [], "2026-08-16");
+  assert.equal(streakInsights.bestStreak, 3, "best streak is the highest current streak");
+  assert.equal(streakInsights.averageHabitStreak, 2, "average streak is the mean of current streaks (3+1)/2");
+  const emptyStreaks = getWeeklyInsights([], [], "2026-08-16");
+  assert.equal(emptyStreaks.bestStreak, 0, "no habits → best streak is 0");
+  assert.equal(emptyStreaks.averageHabitStreak, 0, "no habits → average streak is 0");
 
   await clearHabits();
   await clearTasks();
