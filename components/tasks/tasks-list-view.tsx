@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { toast } from "sonner";
 import type { Task } from "@/types";
 import { getAllTasks } from "@/lib/db";
 import {
@@ -93,6 +94,9 @@ export function TasksListView() {
     try {
       const updated = await completeTask(task.id);
       setTasks((prev) => prev.map((t) => (t.id === task.id ? updated : t)));
+      toast.success("Task completed", {
+        description: `“${task.title}” is done.`,
+      });
     } finally {
       setPendingId(null);
     }
@@ -103,6 +107,9 @@ export function TasksListView() {
     try {
       const updated = await reopenTask(task.id);
       setTasks((prev) => prev.map((t) => (t.id === task.id ? updated : t)));
+      toast.success("Task reopened", {
+        description: `“${task.title}” is back on your list.`,
+      });
     } finally {
       setPendingId(null);
     }
@@ -113,6 +120,9 @@ export function TasksListView() {
     try {
       const updated = await archiveTask(task.id);
       setTasks((prev) => prev.map((t) => (t.id === task.id ? updated : t)));
+      toast.success("Task archived", {
+        description: `“${task.title}” was archived.`,
+      });
     } finally {
       setPendingId(null);
     }
@@ -123,6 +133,9 @@ export function TasksListView() {
     try {
       await deleteTask(task.id);
       setTasks((prev) => prev.filter((t) => t.id !== task.id));
+      toast.success("Task deleted", {
+        description: `“${task.title}” was removed.`,
+      });
     } finally {
       setPendingId(null);
     }
@@ -272,6 +285,9 @@ export function TasksListView() {
             onSaved={(saved) => {
               setTasks((prev) => [saved, ...prev]);
               setCreateOpen(false);
+              toast.success("Task created", {
+                description: `“${saved.title}” was added.`,
+              });
             }}
             onCancel={() => setCreateOpen(false)}
           />
@@ -296,6 +312,9 @@ export function TasksListView() {
                   prev.map((t) => (t.id === editingTask.id ? saved : t)),
                 );
                 setEditingTask(null);
+                toast.success("Task updated", {
+                  description: `“${saved.title}” was saved.`,
+                });
               }}
               onCancel={() => setEditingTask(null)}
             />

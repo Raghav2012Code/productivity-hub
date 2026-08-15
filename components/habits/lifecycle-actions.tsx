@@ -2,6 +2,7 @@
 
 import { useState } from "react"
 import { useRouter } from "next/navigation"
+import { toast } from "sonner"
 import { Archive, ArchiveRestore, Trash2 } from "lucide-react"
 import type { Habit } from "@/types"
 import {
@@ -44,12 +45,22 @@ export function LifecycleActions({ habit, onChanged }: LifecycleActionsProps) {
           : await restoreHabit(habit.id)
       setStatus(updated.status)
       onChanged(updated)
+      if (next === "archived") {
+        toast.success("Habit archived", {
+          description: `“${habit.name}” is paused but its history is kept.`,
+        })
+      } else {
+        toast.success("Habit restored", {
+          description: `“${habit.name}” is active again.`,
+        })
+      }
     } catch (caught) {
-      setError(
+      const message =
         caught instanceof HabitNotFoundError
           ? "This habit no longer exists on this device."
           : "Something went wrong. Please try again."
-      )
+      setError(message)
+      toast.error("Could not update habit", { description: message })
     } finally {
       setBusy(null)
     }
@@ -61,13 +72,17 @@ export function LifecycleActions({ habit, onChanged }: LifecycleActionsProps) {
     try {
       await deleteHabit(habit.id)
       setConfirmOpen(false)
+      toast.success("Habit deleted", {
+        description: `“${habit.name}” and its history were removed.`,
+      })
       router.push("/")
     } catch (caught) {
-      setError(
+      const message =
         caught instanceof HabitNotFoundError
           ? "This habit no longer exists on this device."
           : "Something went wrong. Please try again."
-      )
+      setError(message)
+      toast.error("Could not delete habit", { description: message })
       setConfirmOpen(false)
       setBusy(null)
     }

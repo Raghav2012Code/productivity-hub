@@ -1,6 +1,7 @@
 "use client"
 
 import { useEffect, useState } from "react"
+import { toast } from "sonner"
 import { Check, Minus } from "lucide-react"
 import type { Habit, HabitCompletion } from "@/types"
 import { formatLocalDate, todayLocalDate } from "@/lib/dates"
@@ -65,17 +66,20 @@ export function HabitCompletionCard({
   }, [habit.id, date])
 
   function reportError(caught: unknown) {
+    let message: string
     if (caught instanceof HabitArchivedError) {
-      setError("This habit is archived, so new completions are paused.")
+      message = "This habit is archived, so new completions are paused."
     } else if (caught instanceof HabitInvalidDateError) {
-      setError("That date isn't valid.")
+      message = "That date isn't valid."
     } else if (caught instanceof HabitInvalidValueError) {
-      setError("Enter an amount greater than 0.")
+      message = "Enter an amount greater than 0."
     } else if (caught instanceof HabitNotFoundError) {
-      setError("This habit no longer exists on this device.")
+      message = "This habit no longer exists on this device."
     } else {
-      setError("Something went wrong. Please try again.")
+      message = "Something went wrong. Please try again."
     }
+    setError(message)
+    toast.error("Could not save completion", { description: message })
   }
 
   function applyUpdated(updated: Habit) {
@@ -86,7 +90,19 @@ export function HabitCompletionCard({
   function handleBinaryToggle() {
     setBusy(true)
     toggleHabitCompletion(habit.id, date)
-      .then(applyUpdated)
+      .then((updated) => {
+        applyUpdated(updated)
+        const nowDone = updated.completions.some((entry) => entry.date === date)
+        if (nowDone) {
+          toast.success("Habit completed", {
+            description: `“${habit.name}” was marked done for ${dateLabel}.`,
+          })
+        } else {
+          toast.success("Completion removed", {
+            description: `“${habit.name}” was unmarked for ${dateLabel}.`,
+          })
+        }
+      })
       .catch(reportError)
       .finally(() => setBusy(false))
   }
@@ -99,7 +115,12 @@ export function HabitCompletionCard({
     }
     setBusy(true)
     setHabitCompletion(habit.id, date, parsed)
-      .then(applyUpdated)
+      .then((updated) => {
+        applyUpdated(updated)
+        toast.success(done ? "Progress updated" : "Habit completed", {
+          description: `“${habit.name}” — ${parsed} ${habit.target.kind === "numerical" ? habit.target.unit : ""} recorded for ${dateLabel}.`,
+        })
+      })
       .catch(reportError)
       .finally(() => setBusy(false))
   }
@@ -110,6 +131,9 @@ export function HabitCompletionCard({
       .then((updated) => {
         applyUpdated(updated)
         setValue("")
+        toast.success("Completion removed", {
+          description: `“${habit.name}” was unmarked for ${dateLabel}.`,
+        })
       })
       .catch(reportError)
       .finally(() => setBusy(false))

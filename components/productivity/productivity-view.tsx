@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { format } from "date-fns";
 import type { Habit, Task } from "@/types";
 import { todayLocalDate } from "@/lib/dates";
 import { getAllHabits } from "@/lib/db/habits";
@@ -619,7 +620,5 @@ function TrendChip({ trend }: { trend: PeriodTrend }) {
 
 function shortDayLabel(date: string): string {
   const [year, month, day] = date.split("-").map(Number);
-  return new Date(year, month - 1, day).toLocaleDateString(undefined, {
-    weekday: "short",
-  });
+  return format(new Date(year, month - 1, day), "EEE");
 }

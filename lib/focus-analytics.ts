@@ -8,6 +8,7 @@
  */
 
 import type { FocusSession } from "@/types";
+import { addDays, format } from "date-fns";
 import { toLocalDateKey, getLocalWeekStart } from "./focus";
 
 // ---------------------------------------------------------------------------
@@ -177,12 +178,7 @@ export function focusHeatmapMax(heatmap: FocusHeatmap): number {
 /** Adds whole days to a `YYYY-MM-DD` key (local, DST-safe via Date). */
 function addDaysToKey(key: string, days: number): string {
   const [year, month, day] = key.split("-").map(Number);
-  const d = new Date(year, month - 1, day);
-  d.setDate(d.getDate() + days);
-  const y = String(d.getFullYear());
-  const m = String(d.getMonth() + 1).padStart(2, "0");
-  const dd = String(d.getDate()).padStart(2, "0");
-  return `${y}-${m}-${dd}`;
+  return format(addDays(new Date(year, month - 1, day), days), "yyyy-MM-dd");
 }
 
 // ---------------------------------------------------------------------------

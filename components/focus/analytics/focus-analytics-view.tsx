@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { format, subDays } from "date-fns";
 import type { FocusSession } from "@/types";
 import { getAllFocusSessions } from "@/lib/db/focus";
 import { getFocusAnalyticsDashboard } from "@/lib/focus-analytics";
@@ -357,9 +358,8 @@ function lastNDays(sessions: FocusSession[], days: number): Array<{ date: string
   }
   const out: Array<{ date: string; focusMs: number }> = [];
   for (let i = days - 1; i >= 0; i--) {
-    const d = new Date(`${todayKey}T00:00:00`);
-    d.setDate(d.getDate() - i);
-    const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    const [year, month, day] = todayKey.split("-").map(Number);
+    const key = format(subDays(new Date(year, month - 1, day), i), "yyyy-MM-dd");
     out.push({ date: key, focusMs: byDate.get(key) ?? 0 });
   }
   return out;
@@ -367,16 +367,12 @@ function lastNDays(sessions: FocusSession[], days: number): Array<{ date: string
 
 function dayLabel(date: string): string {
   const [year, month, day] = date.split("-").map(Number);
-  return new Date(year, month - 1, day).toLocaleDateString(undefined, {
-    weekday: "short",
-  });
+  return format(new Date(year, month - 1, day), "EEE");
 }
 
 function monthLabel(monthKey: string): string {
   const [year, month] = monthKey.split("-").map(Number);
-  return new Date(year, month - 1, 1).toLocaleDateString(undefined, {
-    month: "short",
-  });
+  return format(new Date(year, month - 1, 1), "MMM");
 }
 
 function formatShortMinutes(ms: number): string {

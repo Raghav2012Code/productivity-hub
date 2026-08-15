@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { format } from "date-fns";
 import type { FocusPeriod, FocusSession, Task } from "@/types";
 import { getAllFocusSessions } from "@/lib/db/focus";
 import { getAllTasks } from "@/lib/db/tasks";
@@ -218,9 +219,5 @@ function formatDayLabel(dateOrMs: string | number): string {
     typeof dateOrMs === "string"
       ? new Date(`${dateOrMs}T00:00:00`)
       : new Date(dateOrMs);
-  return date.toLocaleDateString(undefined, {
-    weekday: "short",
-    month: "short",
-    day: "numeric",
-  });
+  return format(date, "EEE, MMM d");
 }

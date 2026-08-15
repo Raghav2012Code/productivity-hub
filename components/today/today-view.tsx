@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { toast } from "sonner";
 import type { Task } from "@/types";
 import { todayLocalDate } from "@/lib/dates";
 import { getAllTasks } from "@/lib/db";
@@ -45,6 +46,9 @@ export function TodayView() {
     try {
       const updated = await completeTask(task.id);
       setTasks((prev) => prev.map((t) => (t.id === task.id ? updated : t)));
+      toast.success("Task completed", {
+        description: `“${task.title}” is done.`,
+      });
     } finally {
       setPendingId(null);
     }
@@ -55,6 +59,9 @@ export function TodayView() {
     try {
       const updated = await reopenTask(task.id);
       setTasks((prev) => prev.map((t) => (t.id === task.id ? updated : t)));
+      toast.success("Task reopened", {
+        description: `“${task.title}” is back on your list.`,
+      });
     } finally {
       setPendingId(null);
     }
@@ -65,6 +72,9 @@ export function TodayView() {
     try {
       const updated = await archiveTask(task.id);
       setTasks((prev) => prev.map((t) => (t.id === task.id ? updated : t)));
+      toast.success("Task archived", {
+        description: `“${task.title}” was archived.`,
+      });
     } finally {
       setPendingId(null);
     }

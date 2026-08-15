@@ -2,6 +2,7 @@
 
 import { useState } from "react"
 import Link from "next/link"
+import { toast } from "sonner"
 import { CheckCircle2 } from "lucide-react"
 import type {
   Habit,
@@ -147,16 +148,23 @@ export function HabitForm({ habit }: HabitFormProps) {
       .then(() => {
         if (habit) {
           setSaved(true)
+          toast.success("Habit updated", {
+            description: `“${input.name.trim()}” was saved.`,
+          })
         } else {
           setCreated(true)
+          toast.success("Habit created", {
+            description: `“${input.name.trim()}” is ready to track.`,
+          })
         }
       })
       .catch((error) => {
-        setSubmitError(
+        const message =
           error instanceof HabitNotFoundError
             ? "This habit no longer exists on this device."
             : "Something went wrong saving your habit. Please try again."
-        )
+        setSubmitError(message)
+        toast.error("Could not save habit", { description: message })
       })
       .finally(() => setSubmitting(false))
   }

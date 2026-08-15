@@ -1,4 +1,5 @@
 import type { Habit, Task } from "@/types";
+import { format } from "date-fns";
 import {
   formatLocalDateKey,
   formatLocalMonth,
@@ -55,12 +56,7 @@ export const CALENDAR_WEEKDAY_LABELS = [
 /** Human-readable weekday label for the day-panel header. */
 export function calendarDayLabel(date: string): string {
   const [year, month, day] = date.split("-").map(Number);
-  const probe = new Date(year, month - 1, day);
-  return probe.toLocaleDateString(undefined, {
-    weekday: "long",
-    month: "long",
-    day: "numeric",
-  });
+  return format(new Date(year, month - 1, day), "EEEE, MMMM d");
 }
 
 /** Index of the leading blank cells for a month given its first day. */

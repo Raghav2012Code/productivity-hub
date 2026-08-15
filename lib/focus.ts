@@ -10,6 +10,7 @@
  */
 
 import type { FocusPeriod, FocusSession, FocusSessionMode } from "@/types";
+import { format, startOfWeek } from "date-fns";
 
 /** Filtering bounds for a period: inclusive start ms, exclusive end ms. */
 export interface FocusPeriodRange {
@@ -48,19 +49,12 @@ export interface NewFocusSessionInput {
 
 /** The local `YYYY-MM-DD` key for an epoch-ms timestamp (local calendar). */
 export function toLocalDateKey(ms: number): string {
-  const d = new Date(ms);
-  const year = String(d.getFullYear());
-  const month = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
+  return format(new Date(ms), "yyyy-MM-dd");
 }
 
 /** The Monday that starts the local week containing `ms`. */
 export function getLocalWeekStart(ms: number): string {
-  const d = new Date(ms);
-  const daysSinceMonday = (d.getDay() + 6) % 7;
-  d.setDate(d.getDate() - daysSinceMonday);
-  return toLocalDateKey(d.getTime());
+  return format(startOfWeek(new Date(ms), { weekStartsOn: 1 }), "yyyy-MM-dd");
 }
 
 /** Builds a `FocusSession` record with a generated id and timestamps. */
@@ -180,8 +174,5 @@ export function formatFocusDuration(ms: number): string {
 
 /** Human-readable time of day, e.g. "9:41 AM". */
 export function formatFocusTime(ms: number): string {
-  return new Date(ms).toLocaleTimeString(undefined, {
-    hour: "numeric",
-    minute: "2-digit",
-  });
+  return format(new Date(ms), "h:mm a");
 }

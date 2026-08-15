@@ -1,6 +1,7 @@
 "use client";
 
 import type { Task } from "@/types";
+import { format } from "date-fns";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
@@ -17,11 +18,7 @@ interface TaskCardProps {
 
 function formatDueDate(dueDate: string): string {
   const [year, month, day] = dueDate.split("-").map(Number);
-  return new Date(year, month - 1, day).toLocaleDateString(undefined, {
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-  });
+  return format(new Date(year, month - 1, day), "MMM d, yyyy");
 }
 
 function priorityLabel(priority: Task["priority"]): string {

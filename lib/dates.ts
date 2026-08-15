@@ -3,9 +3,15 @@
  * `YYYY-MM-DD` strings; UTC conversion is deliberately avoided to prevent
  * timezone-based off-by-one-day bugs (e.g. a habit checked off at 11 PM
  * shifting to tomorrow after `toISOString()`).
+ *
+ * Implemented on top of date-fns, which shares the same local-Date semantics:
+ * `parseISO` parses `YYYY-MM-DD` as a local date, and all arithmetic/format
+ * helpers operate on local calendar fields. The public API is unchanged and
+ * stays string-keyed so domain code never handles `Date` objects directly.
  */
 
 import type { Weekday } from "@/types";
+import { addDays as dfAddDays, format, isValid, parseISO, startOfWeek } from "date-fns";
 
 const LOCAL_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -22,16 +28,12 @@ const ISO_WEEKDAYS: Weekday[] = [
 
 /** Parses a `YYYY-MM-DD` string as a local midnight `Date`. Assumes validity. */
 function parseLocalDate(date: string): Date {
-  const [year, month, day] = date.split("-").map(Number);
-  return new Date(year, month - 1, day);
+  return parseISO(date);
 }
 
 /** Formats a local `Date` as a `YYYY-MM-DD` string. */
 export function formatLocalDateKey(date: Date): string {
-  const year = String(date.getFullYear());
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-  const day = String(date.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
+  return format(date, "yyyy-MM-dd");
 }
 
 /** Today's date as a local `YYYY-MM-DD` string. */
@@ -48,13 +50,7 @@ export function isValidLocalDate(date: string): boolean {
   if (!LOCAL_DATE_PATTERN.test(date)) {
     return false;
   }
-  const [year, month, day] = date.split("-").map(Number);
-  const probe = new Date(year, month - 1, day);
-  return (
-    probe.getFullYear() === year &&
-    probe.getMonth() === month - 1 &&
-    probe.getDate() === day
-  );
+  return isValid(parseISO(date));
 }
 
 const MONTH_NAMES = [
@@ -111,17 +107,14 @@ export function getLocalWeekday(date: string): Weekday {
  * Monday; the following Monday begins the next week.
  */
 export function getWeekStart(date: string): string {
-  const probe = parseLocalDate(date);
-  const daysSinceMonday = (probe.getDay() + 6) % 7;
-  probe.setDate(probe.getDate() - daysSinceMonday);
-  return formatLocalDateKey(probe);
+  return formatLocalDateKey(
+    startOfWeek(parseLocalDate(date), { weekStartsOn: 1 }),
+  );
 }
 
 /** `date` plus `days` days, as a `YYYY-MM-DD` string. */
 export function addDays(date: string, days: number): string {
-  const probe = parseLocalDate(date);
-  probe.setDate(probe.getDate() + days);
-  return formatLocalDateKey(probe);
+  return formatLocalDateKey(dfAddDays(parseLocalDate(date), days));
 }
 
 const FULL_MONTH_NAMES = [

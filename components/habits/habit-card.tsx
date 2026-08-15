@@ -1,6 +1,7 @@
 "use client"
 
 import Link from "next/link"
+import { toast } from "sonner"
 import { Check, Flame, LogIn } from "lucide-react"
 import type { Habit } from "@/types"
 import { getHabitStreakStats, isHabitSuccessfulOnDate } from "@/lib/streaks"
@@ -29,10 +30,23 @@ export function HabitCard({ habit, date = todayLocalDate() }: HabitCardProps) {
   const Icon = HABIT_ICONS.find(({ name }) => name === habit.icon)?.Icon
 
   function handleToggle() {
-    toggleHabitCompletion(habit.id, date).catch(() => {
-      // Errors (archived, missing) surface on the detail page; the dashboard
-      // stays quiet rather than blocking the list with stale mutations.
-    })
+    toggleHabitCompletion(habit.id, date)
+      .then((updated) => {
+        const nowDone = updated.completions.some((entry) => entry.date === date)
+        if (nowDone) {
+          toast.success("Habit completed", {
+            description: `“${habit.name}” was marked done.`,
+          })
+        } else {
+          toast.success("Completion removed", {
+            description: `“${habit.name}” was unmarked.`,
+          })
+        }
+      })
+      .catch(() => {
+        // Errors (archived, missing) surface on the detail page; the dashboard
+        // stays quiet rather than blocking the list with stale mutations.
+      })
   }
 
   return (
