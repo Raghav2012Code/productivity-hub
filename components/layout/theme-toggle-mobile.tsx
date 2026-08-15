@@ -8,7 +8,6 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
@@ -52,7 +51,9 @@ export function ThemeToggleMobile() {
         }
       />
       <DropdownMenuContent align="center" side="top" sideOffset={8}>
-        <DropdownMenuLabel>Appearance</DropdownMenuLabel>
+        <p className="px-1.5 py-1 text-xs font-medium text-muted-foreground">
+          Appearance
+        </p>
         <DropdownMenuSeparator />
         {THEME_OPTIONS.map(({ value, label, Icon }) => {
           const selected = theme === value;
