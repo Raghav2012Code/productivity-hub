@@ -9,6 +9,12 @@ const WEEKDAY_LABELS = ["", "Mon", "", "Wed", "", "Fri", ""] as const;
  * A GitHub-style activity heatmap built with plain divs — no chart library.
  * Each row is a Monday-start week; each cell's opacity scales with activity.
  * Cells after today are blank placeholders.
+ *
+ * Accessibility: the heatmap is a data visualization, so cells carry
+ * `role="img"` with a descriptive `aria-label` (date + activity counts)
+ * instead of relying on color/opacity alone. A visually hidden text summary
+ * precedes the grid so screen-reader users get the key statistics even if
+ * they skip the cell-by-cell detail.
  */
 export function Heatmap({
   heatmap,
@@ -17,8 +23,22 @@ export function Heatmap({
   heatmap: ActivityHeatmap;
   max: number;
 }) {
+  const totalActivities = heatmap.weeks.reduce(
+    (sum, week) =>
+      sum +
+      week.days.reduce(
+        (daySum, day) => daySum + (day ? day.total : 0),
+        0,
+      ),
+    0,
+  );
+
   return (
     <div className="grid gap-2">
+      <p className="sr-only">
+        Activity heatmap for the last 12 weeks. {totalActivities} total
+        completions. Each date is listed with its habit and task completions.
+      </p>
       <div className="flex gap-1.5">
         <div className="grid grid-rows-7 gap-1.5 text-[10px] leading-4 text-muted-foreground">
           {WEEKDAY_LABELS.map((label, index) => (
@@ -39,6 +59,8 @@ export function Heatmap({
               ) : (
                 <div
                   key={day.date}
+                  role="img"
+                  aria-label={`${day.date}: ${day.total} ${day.total === 1 ? "activity" : "activities"} (${day.habitCompletions} habit, ${day.taskCompletions} task)`}
                   title={`${day.date} · ${day.total} ${day.total === 1 ? "activity" : "activities"} (${day.habitCompletions} habit, ${day.taskCompletions} task)`}
                   className={cn(
                     "size-3.5 rounded-[3px]",
@@ -61,6 +83,7 @@ export function Heatmap({
           <div
             key={level}
             className="size-3.5 rounded-[3px] bg-muted"
+            aria-hidden
             style={{
               opacity: level === 0 ? 1 : 0.25 + (level / 3) * 0.75,
             }}

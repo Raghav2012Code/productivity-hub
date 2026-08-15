@@ -25,7 +25,7 @@ export function RankingList({
             </span>
             <span className="truncate text-sm font-medium">{entry.name}</span>
             {entry.status === "archived" && (
-              <span className="shrink-0 rounded bg-muted px-1 py-0.5 text-[10px] text-muted-foreground">
+              <span className="shrink-0 rounded border border-border bg-muted px-1 py-0.5 text-[10px] text-foreground">
                 archived
               </span>
             )}

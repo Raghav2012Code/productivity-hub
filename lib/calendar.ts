@@ -53,10 +53,10 @@ export const CALENDAR_WEEKDAY_LABELS = [
   "Sun",
 ] as const;
 
-/** Human-readable weekday label for the day-panel header. */
+/** Human-readable weekday label for the day-panel header, e.g. "Saturday, August 15, 2026". */
 export function calendarDayLabel(date: string): string {
   const [year, month, day] = date.split("-").map(Number);
-  return format(new Date(year, month - 1, day), "EEEE, MMMM d");
+  return format(new Date(year, month - 1, day), "EEEE, MMMM d, yyyy");
 }
 
 /** Index of the leading blank cells for a month given its first day. */

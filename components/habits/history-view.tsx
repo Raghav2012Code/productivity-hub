@@ -47,9 +47,9 @@ const CELL_CLASSES: Record<CellState, string> = {
   attempted: "bg-emerald-500/90 font-medium text-white",
   miss: "border border-border text-muted-foreground",
   today: "border border-primary text-foreground",
-  unscheduled: "text-muted-foreground/25",
-  future: "text-muted-foreground/25",
-  blank: "text-muted-foreground/25",
+  unscheduled: "text-muted-foreground/60",
+  future: "text-muted-foreground/60",
+  blank: "text-muted-foreground/60",
 }
 
 /** Per-day state for the habit history grids, mirroring the streak engine. */

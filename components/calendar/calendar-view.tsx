@@ -13,6 +13,7 @@ import {
   getNextMonthKey,
   getPreviousMonthKey,
   CALENDAR_WEEKDAY_LABELS,
+  type CalendarMonth,
 } from "@/lib/calendar";
 import { isHabitScheduledForDate } from "@/lib/schedule";
 import { isHabitSuccessfulOnDate } from "@/lib/streaks";
@@ -60,6 +61,30 @@ export function CalendarView() {
 
   function handleSelectDate(date: string) {
     setSelectedDate(date);
+  }
+
+  /** Accessible name for a calendar day button, e.g. "August 15, 2026, today". */
+  function dayButtonLabel(
+    cell: NonNullable<CalendarMonth["cells"][number]>,
+    today: string,
+    isSelected: boolean,
+  ): string {
+    const parts: string[] = [calendarDayLabel(cell.date)];
+    if (cell.date === today) parts.push("today");
+    if (isSelected) parts.push("selected");
+    if (cell.scheduledHabits.length > 0) {
+      parts.push(`${cell.scheduledHabits.length} habit${cell.scheduledHabits.length === 1 ? "" : "s"} scheduled`);
+    }
+    if (cell.completedHabits.length > 0) {
+      parts.push(`${cell.completedHabits.length} habit${cell.completedHabits.length === 1 ? "" : "s"} completed`);
+    }
+    if (cell.dueTasks.length > 0) {
+      parts.push(`${cell.dueTasks.length} task${cell.dueTasks.length === 1 ? "" : "s"} due`);
+    }
+    if (cell.completedTasks.length > 0) {
+      parts.push(`${cell.completedTasks.length} task${cell.completedTasks.length === 1 ? "" : "s"} completed`);
+    }
+    return parts.join(", ");
   }
 
   if (state === "loading") {
@@ -133,6 +158,7 @@ export function CalendarView() {
                   type="button"
                   onClick={() => handleSelectDate(cell.date)}
                   aria-pressed={selectedDate === cell.date}
+                  aria-label={dayButtonLabel(cell, today, selectedDate === cell.date)}
                   className={cn(
                     "flex aspect-square flex-col items-center justify-center gap-1 rounded-lg p-1 text-sm outline-none transition-colors focus-visible:ring-3 focus-visible:ring-ring/50",
                     cell.date === today
@@ -250,7 +276,7 @@ function HabitRow({ habit, date }: { habit: Habit; date: string }) {
         {scheduled ? "○" : "·"} {habit.name}
       </span>
       {completed && (
-        <span className="text-xs text-emerald-600 dark:text-emerald-400">✓</span>
+        <span className="text-xs text-emerald-700 dark:text-emerald-400">✓</span>
       )}
     </div>
   )
@@ -262,7 +288,7 @@ function TaskRow({ task }: { task: Task }) {
     <div className="flex items-center gap-2 text-sm">
       <span className="text-muted-foreground">{due ? "○" : "·"} {task.title}</span>
       {task.status === "completed" && (
-        <span className="text-xs text-emerald-600 dark:text-emerald-400">✓</span>
+        <span className="text-xs text-emerald-700 dark:text-emerald-400">✓</span>
       )}
     </div>
   )

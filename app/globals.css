@@ -127,3 +127,17 @@
     @apply font-sans;
     }
 }
+
+/* Respect users who prefer reduced motion: drop the tw-animate-css enter/exit
+   animations and the transition utilities on interactive elements while
+   keeping static state changes (focus rings, aria-pressed styles). */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

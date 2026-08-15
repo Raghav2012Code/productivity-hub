@@ -25,7 +25,7 @@ export function FocusTrendCard({
           className={cn(
             "flex items-center gap-1 text-xs font-medium",
             improving
-              ? "text-emerald-600 dark:text-emerald-400"
+              ? "text-emerald-700 dark:text-emerald-400"
               : declining
                 ? "text-destructive"
                 : "text-muted-foreground",

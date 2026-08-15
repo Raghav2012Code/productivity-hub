@@ -1903,7 +1903,7 @@ async function main() {
     );
   }
 
-  assert.equal(calendarDayLabel("2026-08-14"), "Friday, August 14", "day label is human-readable");
+  assert.equal(calendarDayLabel("2026-08-14"), "Friday, August 14, 2026", "day label is human-readable with the year");
   assert.equal(CALENDAR_WEEKDAY_LABELS.length, 7, "weekday labels cover the full week");
 
   await clearHabits();

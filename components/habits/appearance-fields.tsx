@@ -16,15 +16,15 @@ import { cn } from "@/lib/utils"
 
 export type HabitIconName = string
 
-export const HABIT_ICONS: { name: HabitIconName; Icon: LucideIcon }[] = [
-  { name: "BookOpen", Icon: BookOpen },
-  { name: "Dumbbell", Icon: Dumbbell },
-  { name: "Brain", Icon: Brain },
-  { name: "Droplets", Icon: Droplets },
-  { name: "Footprints", Icon: Footprints },
-  { name: "Music", Icon: Music },
-  { name: "Leaf", Icon: Leaf },
-  { name: "Sun", Icon: Sun },
+export const HABIT_ICONS: { name: HabitIconName; label: string; Icon: LucideIcon }[] = [
+  { name: "BookOpen", label: "Book", Icon: BookOpen },
+  { name: "Dumbbell", label: "Dumbbell", Icon: Dumbbell },
+  { name: "Brain", label: "Brain", Icon: Brain },
+  { name: "Droplets", label: "Droplets", Icon: Droplets },
+  { name: "Footprints", label: "Footprints", Icon: Footprints },
+  { name: "Music", label: "Music", Icon: Music },
+  { name: "Leaf", label: "Leaf", Icon: Leaf },
+  { name: "Sun", label: "Sun", Icon: Sun },
 ]
 
 export const HABIT_COLORS: HabitColor[] = [
@@ -87,12 +87,12 @@ export function AppearanceFields({
           Icon <span className="font-normal">(optional)</span>
         </p>
         <div className="flex flex-wrap gap-1.5">
-          {HABIT_ICONS.map(({ name, Icon }) => (
+          {HABIT_ICONS.map(({ name, label, Icon }) => (
             <button
               key={name}
               type="button"
               aria-pressed={icon === name}
-              aria-label={`Icon ${name}`}
+              aria-label={`${label} icon`}
               onClick={() => onIconChange(icon === name ? undefined : name)}
               className={cn(
                 "flex size-8 items-center justify-center rounded-lg border outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50",

@@ -77,16 +77,11 @@ export function HabitCard({ habit, date = todayLocalDate() }: HabitCardProps) {
           >
             {habit.name}
           </Link>
-          <p
-            className={cn(
-              "flex items-center gap-1 text-xs",
-              streak.current > 0 ? "text-muted-foreground" : "text-muted-foreground/70"
-            )}
-          >
+          <p className="flex items-center gap-1 text-xs text-muted-foreground">
             <Flame
               className={cn(
                 "size-3",
-                streak.current > 0 ? "text-amber-500" : "text-muted-foreground/40"
+                streak.current > 0 ? "text-amber-500" : "text-muted-foreground"
               )}
             />
             {streak.current > 0
