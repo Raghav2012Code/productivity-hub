@@ -2545,8 +2545,171 @@ async function main() {
   await clearHabits();
   await clearTasks();
 
+  // Pomodoro — pure domain engine + IndexedDB persistence
+  const {
+    createSession,
+    startSession,
+    pauseSession,
+    resumeSession,
+    resetSession,
+    tickSession,
+    getNextSession,
+    getNextMode,
+    getElapsedMs,
+    getRemainingMs,
+    getProgress,
+    isSessionComplete,
+    formatRemaining,
+    canStart,
+    canPause,
+    canResume,
+    canReset,
+    canSkipBreak,
+    POMODORO_DURATIONS_MS,
+    FOCUS_SESSIONS_BEFORE_LONG_BREAK,
+  } = await import("../lib/pomodoro");
+
+  const {
+    getActiveSession,
+    saveActiveSession,
+    clearActiveSession,
+    ACTIVE_SESSION_ID,
+  } = await import("../lib/db/pomodoro");
+
+  const T0 = 1_750_000_000_000;
+  const FOCUS_MS = POMODORO_DURATIONS_MS.focus;
+  const SHORT_BREAK_MS = POMODORO_DURATIONS_MS.shortBreak;
+  const LONG_BREAK_MS = POMODORO_DURATIONS_MS.longBreak;
+
+  // Durations: 25 / 5 / 15 minutes
+  assert.equal(FOCUS_MS, 25 * 60 * 1000, "focus is 25 minutes");
+  assert.equal(SHORT_BREAK_MS, 5 * 60 * 1000, "short break is 5 minutes");
+  assert.equal(LONG_BREAK_MS, 15 * 60 * 1000, "long break is 15 minutes");
+
+  // Fresh session: idle, full remaining, no derived values stored
+  const fresh = createSession("focus", T0);
+  assert.equal(fresh.status, "idle", "a fresh session is idle");
+  assert.equal(fresh.mode, "focus", "a fresh session is focus");
+  assert.equal(fresh.elapsedBeforeResume, 0, "fresh session has no elapsed time");
+  assert.equal(getRemainingMs(fresh, T0), FOCUS_MS, "remaining equals the full duration");
+  assert.equal(getProgress(fresh, T0), 0, "progress is 0 when idle");
+  assert.equal(formatRemaining(FOCUS_MS), "25:00", "formats minutes and seconds");
+  assert.equal(formatRemaining(90_000), "01:30", "formats sub-minute times");
+  assert.equal(formatRemaining(0), "00:00", "formats zero");
+
+  // State guards
+  assert.equal(canStart(fresh), true, "idle can start");
+  assert.equal(canPause(fresh), false, "idle cannot pause");
+  assert.equal(canResume(fresh), false, "idle cannot resume");
+  assert.equal(canReset(fresh), false, "idle cannot reset");
+  assert.equal(canSkipBreak(fresh), false, "idle focus cannot skip break");
+
+  // Start: running, elapsed tracks wall clock
+  const pomoRunning = startSession(fresh, T0);
+  assert.equal(pomoRunning.status, "running", "start marks running");
+  assert.equal(pomoRunning.lastResumedAt, T0, "start anchors the resume timestamp");
+  assert.equal(getElapsedMs(pomoRunning, T0 + 60_000), 60_000, "elapsed grows with time");
+  assert.equal(getRemainingMs(pomoRunning, T0 + 60_000), FOCUS_MS - 60_000, "remaining shrinks with time");
+  assert.equal(getProgress(pomoRunning, T0 + 60_000), 60_000 / FOCUS_MS, "progress is elapsed ÷ duration");
+
+  // Pause: banks elapsed, stops counting
+  const pomoPaused = pauseSession(pomoRunning, T0 + 120_000);
+  assert.equal(pomoPaused.status, "paused", "pause marks paused");
+  assert.equal(pomoPaused.elapsedBeforeResume, 120_000, "pause banks the elapsed time");
+  assert.equal(getRemainingMs(pomoPaused, T0 + 999_999_999), FOCUS_MS - 120_000, "paused remaining is frozen");
+
+  // Resume: continues from the banked elapsed time
+  const pomoResumed = resumeSession(pomoPaused, T0 + 120_000);
+  assert.equal(pomoResumed.status, "running", "resume marks running");
+  assert.equal(pomoResumed.lastResumedAt, T0 + 120_000, "resume re-anchors");
+  assert.equal(getRemainingMs(pomoResumed, T0 + 180_000), FOCUS_MS - 180_000, "resume continues from banked elapsed");
+
+  // Reset: returns to a fresh idle session of the same mode
+  const pomoReset = resetSession(pomoResumed, T0 + 200_000);
+  assert.equal(pomoReset.status, "idle", "reset returns to idle");
+  assert.equal(pomoReset.mode, "focus", "reset keeps the mode");
+  assert.equal(getRemainingMs(pomoReset, T0 + 200_000), FOCUS_MS, "reset restores the full duration");
+
+  // Completion: tick transitions a finished running session to completed
+  const aboutToFinish = startSession(fresh, T0);
+  assert.equal(isSessionComplete(aboutToFinish, T0 + FOCUS_MS - 1), false, "not complete a millisecond early");
+  assert.equal(isSessionComplete(aboutToFinish, T0 + FOCUS_MS), true, "complete at the duration");
+  const pomoCompleted = tickSession(aboutToFinish, T0 + FOCUS_MS + 5_000);
+  assert.equal(pomoCompleted.status, "completed", "tick marks completed");
+  assert.equal(pomoCompleted.completedAt, T0 + FOCUS_MS + 5_000, "completion records the timestamp");
+  assert.equal(getRemainingMs(pomoCompleted, T0 + 999_999_999), 0, "a completed session has no remaining time");
+  assert.equal(canStart(pomoCompleted), true, "a completed session can start again");
+
+  // Completion does not double-fire: already-completed stays completed
+  const completedAgain = tickSession(pomoCompleted, T0 + FOCUS_MS + 30_000);
+  assert.equal(completedAgain.status, "completed", "ticking a completed session is a no-op");
+
+  // Cycle: focus → short break → focus; 4th focus → long break
+  assert.equal(getNextMode(fresh), "shortBreak", "the first focus is followed by a short break");
+  const afterOne = getNextSession(startSession(fresh, T0), T0 + FOCUS_MS);
+  assert.equal(afterOne.mode, "shortBreak", "next session after focus is a short break");
+  assert.equal(afterOne.completedFocusSessions, 1, "focus count increments");
+
+  // Simulate the cycle by threading completed sessions through getNextSession.
+  let cycleSession = createSession("focus", T0);
+  for (let i = 1; i < FOCUS_SESSIONS_BEFORE_LONG_BREAK; i++) {
+    // Complete the current focus session → next is a short break.
+    const nextBreak = getNextSession(cycleSession, T0 + FOCUS_MS);
+    assert.equal(nextBreak.mode, "shortBreak", `focus ${i} is followed by a short break`);
+    assert.equal(nextBreak.completedFocusSessions, i, `focus count is ${i} after focus ${i}`);
+    // Complete the break → back to focus with the count preserved.
+    cycleSession = getNextSession(nextBreak, T0 + FOCUS_MS + SHORT_BREAK_MS);
+    assert.equal(cycleSession.mode, "focus", "a short break returns to focus");
+    assert.equal(cycleSession.completedFocusSessions, i, "focus count persists across the break");
+  }
+  const longBreak = getNextSession(cycleSession, T0 + FOCUS_MS);
+  assert.equal(longBreak.mode, "longBreak", "the fourth focus is followed by a long break");
+  assert.equal(longBreak.completedFocusSessions, 4, "focus count is four");
+  const afterLongBreak = getNextSession(longBreak, T0 + LONG_BREAK_MS);
+  assert.equal(afterLongBreak.mode, "focus", "a long break returns to focus");
+  assert.equal(afterLongBreak.completedFocusSessions, 4, "focus count persists across the break");
+
+  // Skip-break guard
+  const breakSession = createSession("shortBreak", T0);
+  assert.equal(canSkipBreak(startSession(breakSession, T0)), true, "a running break can be skipped");
+  assert.equal(canSkipBreak(pauseSession(startSession(breakSession, T0), T0 + 1_000)), true, "a paused break can be skipped");
+
+  // Persistence: round-trips the active session through IndexedDB
+  await clearActiveSession();
+  assert.equal(await getActiveSession(), undefined, "no active session initially");
+  const persisted = startSession(createSession("focus", T0), T0);
+  await saveActiveSession(persisted);
+  const loaded = await getActiveSession();
+  assert.equal(loaded?.id, ACTIVE_SESSION_ID, "active session uses the fixed key");
+  assert.deepEqual(loaded, persisted, "a running session round-trips intact");
+  assert.equal(loaded?.status, "running", "the restored session is still running");
+
+  // Reload persistence: remaining time is recomputed from the stored anchor
+  const reloaded = await getActiveSession();
+  assert.ok(reloaded, "reload finds the persisted session");
+  const reloadRemaining = getRemainingMs(reloaded, T0 + 30_000);
+  assert.equal(reloadRemaining, FOCUS_MS - 30_000, "reload recomputes remaining from the anchor, not a reset");
+  const reloadProgress = getProgress(reloaded, T0 + 30_000);
+  assert.equal(reloadProgress, 30_000 / FOCUS_MS, "reload derives progress from the anchor");
+
+  // A paused session survives reload with its banked elapsed time
+  const pomoPausedPersisted = pauseSession(pomoRunning, T0 + 90_000);
+  await saveActiveSession(pomoPausedPersisted);
+  const pomoPausedLoaded = await getActiveSession();
+  assert.equal(pomoPausedLoaded?.status, "paused", "a paused session survives reload");
+  assert.equal(pomoPausedLoaded?.elapsedBeforeResume, 90_000, "banked elapsed survives reload");
+  assert.equal(getRemainingMs(pomoPausedLoaded, T0 + 999_999_999), FOCUS_MS - 90_000, "paused remaining survives reload");
+
+  // Derived values are never stored: the persisted record has no remaining field
+  const raw = await getActiveSession();
+  assert.equal("remainingMs" in (raw as object), false, "derived remaining time is not persisted");
+  assert.equal("progress" in (raw as object), false, "derived progress is not persisted");
+
+  await clearActiveSession();
+  assert.equal(await getActiveSession(), undefined, "clearing removes the active session");
+
   console.log(
-    "✓ persistence verified: CRUD, completions, errors, SSR guard, habit create/edit/lifecycle & validation + completion behavior + scheduling + dashboard relevance + streak engine + grace days + task domain & repository + habit statistics + task domain/lifecycle/validation + recurring tasks + Today view + unified calendar + productivity score + weekly insights",
+    "✓ persistence verified: CRUD, completions, errors, SSR guard, habit create/edit/lifecycle & validation + completion behavior + scheduling + dashboard relevance + streak engine + grace days + task domain & repository + habit statistics + task domain/lifecycle/validation + recurring tasks + Today view + unified calendar + productivity score + weekly insights + pomodoro timer",
   );
 }
 

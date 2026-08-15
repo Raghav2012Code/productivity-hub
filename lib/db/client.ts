@@ -1,10 +1,11 @@
 import { openDB, type DBSchema, type IDBPDatabase } from "idb";
-import type { Habit, Task } from "@/types";
+import type { Habit, Task, PomodoroSession } from "@/types";
 
 export const DB_NAME = "productivity-hub";
-export const DB_VERSION = 2;
+export const DB_VERSION = 3;
 export const HABIT_STORE = "habits";
 export const TASK_STORE = "tasks";
+export const POMODORO_STORE = "pomodoro";
 
 interface ProductivityHubDB extends DBSchema {
   habits: {
@@ -14,6 +15,10 @@ interface ProductivityHubDB extends DBSchema {
   tasks: {
     key: string;
     value: Task;
+  };
+  pomodoro: {
+    key: string;
+    value: PomodoroSession;
   };
 }
 
@@ -53,6 +58,9 @@ export function getDB(): Promise<IDBPDatabase<ProductivityHubDB>> {
       }
       if (!db.objectStoreNames.contains(TASK_STORE)) {
         db.createObjectStore(TASK_STORE, { keyPath: "id" });
+      }
+      if (!db.objectStoreNames.contains(POMODORO_STORE)) {
+        db.createObjectStore(POMODORO_STORE, { keyPath: "id" });
       }
     },
   });

@@ -5,6 +5,7 @@ import {
   House,
   ListTodo,
   Repeat,
+  Timer,
   TrendingUp,
   type LucideIcon,
 } from "lucide-react"
@@ -22,6 +23,7 @@ export const NAV_ITEMS: NavItem[] = [
   { href: "/today", label: "Today", icon: ClipboardList, mobile: true },
   { href: "/habits", label: "Habits", icon: Repeat, mobile: true },
   { href: "/tasks", label: "Tasks", icon: ListTodo, mobile: false },
+  { href: "/focus", label: "Focus", icon: Timer, mobile: false },
   { href: "/calendar", label: "Calendar", icon: CalendarDays, mobile: true },
   { href: "/statistics", label: "Statistics", icon: TrendingUp, mobile: true },
   { href: "/productivity", label: "Productivity", icon: Gauge, mobile: false },

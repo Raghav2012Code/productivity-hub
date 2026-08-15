@@ -18,6 +18,7 @@ Students juggle habits, assignments, and study sessions across scattered tools. 
 - **Calendar** — a unified monthly calendar combining habit completion and task due dates, with per-day detail.
 - **Statistics** — per-habit completion rates, streaks, and weekly/monthly metrics, plus aggregate insights.
 - **Productivity score** — a daily 0–100 score from habit and task contributions, with a seven-day history.
+- **Focus** — a Pomodoro timer with focus sessions and short/long breaks; the active session survives page reloads.
 - **Dashboard** — a landing page summarizing your habits and what's on your plate.
 - **Theming** — light, dark, and system themes with local persistence.
 - **Local-first storage** — all data lives in IndexedDB on your device; no account or network required.

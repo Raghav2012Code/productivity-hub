@@ -11,7 +11,7 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 # Productivity Hub — Agent Manual
 
 ## 1. Project overview
-A polished, student-focused productivity web app: habit tracking, task management, a daily dashboard, unified calendar, statistics, and a productivity score. V1 is local-first; cloud sync/auth comes much later.
+A polished, student-focused productivity web app: habit tracking, task management, a daily dashboard, unified calendar, statistics, a productivity score, an analytics dashboard, and a Pomodoro focus timer. V1 is local-first; cloud sync/auth comes much later.
 
 ## 2. Technology stack
 - Next.js 16 (App Router, Turbopack) — no `src/` dir, `app/` at repo root
@@ -70,6 +70,8 @@ A polished, student-focused productivity web app: habit tracking, task managemen
 
 ## 10. Data/persistence principles
 - V1 persistence is local-first only (e.g. localStorage/IndexedDB) behind a small persistence interface in `lib/`.
+- IndexedDB (`lib/db/`) holds three stores: `habits`, `tasks`, and `pomodoro` (a single active timer session). Bump `DB_VERSION` in `lib/db/client.ts` when adding a store.
+- Only source state is persisted — derived values (streaks, scores, remaining timer time) are computed on demand and never stored.
 - Do not couple domain code to a storage implementation; keep the interface swappable for later cloud sync.
 - No database, no backend, no auth in V1.
 
