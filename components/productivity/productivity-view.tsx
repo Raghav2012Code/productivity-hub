@@ -33,6 +33,9 @@ export function ProductivityView() {
   const [habits, setHabits] = useState<Habit[]>([]);
   const [tasks, setTasks] = useState<Task[]>([]);
   const [state, setState] = useState<LoadState>("loading");
+  const [analyticsState, setAnalyticsState] = useState<LoadState>("loading");
+  const [insights, setInsights] = useState<ReturnType<typeof getWeeklyInsights> | undefined>();
+  const [analytics, setAnalytics] = useState<ReturnType<typeof getAnalyticsDashboard> | undefined>();
   const today = todayLocalDate();
 
   useEffect(() => {
@@ -51,6 +54,25 @@ export function ProductivityView() {
       cancelled = true;
     };
   }, []);
+
+  // The analytics dashboard and weekly insights are the expensive derived
+  // payloads on this page. Compute them after the first paint (once data has
+  // loaded) so a large history doesn't block the initial render.
+  useEffect(() => {
+    if (state !== "ready") return;
+    let cancelled = false;
+    // Defer to a macrotask so the data-loaded frame paints first.
+    const id = window.setTimeout(() => {
+      if (cancelled) return;
+      setInsights(getWeeklyInsights(habits, tasks, today));
+      setAnalytics(getAnalyticsDashboard(habits, tasks, today));
+      setAnalyticsState("ready");
+    }, 0);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(id);
+    };
+  }, [state, habits, tasks, today]);
 
   if (state === "loading") {
     return <p className="text-sm text-muted-foreground">Loading productivity…</p>;
@@ -100,11 +122,13 @@ export function ProductivityView() {
     );
   }
 
+  if (analyticsState === "loading" || !insights || !analytics) {
+    return <p className="text-sm text-muted-foreground">Loading productivity…</p>;
+  }
+
   const daily = getDailyProductivityScore(habits, tasks, today);
   const habit = getHabitProductivityContribution(habits, today);
   const task = getTaskProductivityContribution(tasks, today);
-  const insights = getWeeklyInsights(habits, tasks, today);
-  const analytics = getAnalyticsDashboard(habits, tasks, today);
 
   const activeHabits = habits.filter((h) => h.status === "active").length;
   const activeTasks = tasks.filter(

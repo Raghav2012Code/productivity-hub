@@ -82,6 +82,77 @@ function toLocalDateKey(value: string): string {
 }
 
 /**
+ * Number of calendar days in `[start, today]` (inclusive) on which `habit` is
+ * scheduled. Uses arithmetic instead of a per-day loop:
+ * - `everyDay`: every day in the range.
+ * - `weekdays`: counts each configured weekday that occurs in the range.
+ * - `timesPerWeek`: no fixed scheduled days (returns 0, matching
+ *   `isHabitScheduledForDate`).
+ */
+function countScheduledDaysInRange(
+  habit: Habit,
+  start: string,
+  today: string,
+): number {
+  if (habit.frequency.kind !== "everyDay" && habit.frequency.kind !== "weekdays") {
+    return 0;
+  }
+  const startMs = new Date(`${start}T00:00:00`).getTime();
+  const endMs = new Date(`${today}T00:00:00`).getTime();
+  const totalDays = Math.round((endMs - startMs) / 86_400_000) + 1;
+  if (totalDays <= 0) return 0;
+
+  if (habit.frequency.kind === "everyDay") {
+    return totalDays;
+  }
+
+  // Count each configured weekday by iterating at most 7 anchor days, not the
+  // whole range. For each weekday, count full 7-day cycles plus the partial
+  // leading/trailing days.
+  const startDate = new Date(startMs);
+  const startIso = (startDate.getDay() + 6) % 7; // Monday = 0
+  let count = 0;
+  for (const weekday of habit.frequency.weekdays) {
+    const target = WEEKDAY_ISO[weekday];
+    // Days until the first occurrence of this weekday at or after start.
+    const firstOffset = (target - startIso + 7) % 7;
+    if (firstOffset >= totalDays) continue;
+    const remaining = totalDays - firstOffset;
+    count += Math.floor((remaining + 6) / 7);
+  }
+  return count;
+}
+
+const WEEKDAY_ISO: Record<string, number> = {
+  mon: 0,
+  tue: 1,
+  wed: 2,
+  thu: 3,
+  fri: 4,
+  sat: 5,
+  sun: 6,
+};
+
+/**
+ * The set of calendar dates on which `habit` has a successful completion up
+ * to and including `today` (deduped; invalid dates and future dates excluded).
+ * Success uses the same rule as the streak engine: binary habits succeed with
+ * any record; numerical habits only when the recorded value reaches the target.
+ */
+function getHabitSuccessDates(habit: Habit, today: string): Set<string> {
+  const dates = new Set<string>();
+  for (const completion of habit.completions) {
+    if (!isValidLocalDate(completion.date) || completion.date > today) {
+      continue;
+    }
+    if (isHabitSuccessfulOnDate(habit, completion.date)) {
+      dates.add(completion.date);
+    }
+  }
+  return dates;
+}
+
+/**
  * Number of successful expected periods for the habit over its tracked
  * lifetime. `today` pins the snapshot for tests.
  */
@@ -96,15 +167,11 @@ export function getHabitTotalSuccessful(
     if (!isValidLocalDate(start) || !isValidLocalDate(end)) {
       return 0;
     }
+    const successDates = getHabitSuccessDates(habit, today);
     const successfulByWeek = new Map<string, number>();
-    for (const completion of habit.completions) {
-      if (!isValidLocalDate(completion.date) || completion.date > today) {
-        continue;
-      }
-      if (isHabitSuccessfulOnDate(habit, completion.date)) {
-        const weekKey = getWeekStart(completion.date);
-        successfulByWeek.set(weekKey, (successfulByWeek.get(weekKey) ?? 0) + 1);
-      }
+    for (const date of successDates) {
+      const weekKey = getWeekStart(date);
+      successfulByWeek.set(weekKey, (successfulByWeek.get(weekKey) ?? 0) + 1);
     }
     let count = 0;
     for (let week = start; ; week = addDays(week, 7)) {
@@ -119,9 +186,10 @@ export function getHabitTotalSuccessful(
   }
 
   const start = getHabitTrackingStart(habit);
+  const successDates = getHabitSuccessDates(habit, today);
   let count = 0;
-  for (let date = start; date <= today; date = addDays(date, 1)) {
-    if (isHabitScheduledForDate(habit, date) && isHabitSuccessfulOnDate(habit, date)) {
+  for (const date of successDates) {
+    if (date >= start && isHabitScheduledForDate(habit, date)) {
       count += 1;
     }
   }
@@ -139,26 +207,19 @@ export function getHabitStatistics(
 ): HabitStatistics {
   const { current, longest } = getHabitStreakStats(habit, today);
   const totalSuccessful = getHabitTotalSuccessful(habit, today);
+  const successDates = getHabitSuccessDates(habit, today);
   const weekKey = getWeekStart(today);
   const monthKey = today.slice(0, 7);
-  const successfulThisWeek = habit.completions.reduce(
-    (count, completion) =>
-      isValidLocalDate(completion.date) &&
-      getWeekStart(completion.date) === weekKey &&
-      isHabitSuccessfulOnDate(habit, completion.date)
-        ? count + 1
-        : count,
-    0,
-  );
-  const successfulThisMonth = habit.completions.reduce(
-    (count, completion) =>
-      isValidLocalDate(completion.date) &&
-      completion.date.slice(0, 7) === monthKey &&
-      isHabitSuccessfulOnDate(habit, completion.date)
-        ? count + 1
-        : count,
-    0,
-  );
+  let successfulThisWeek = 0;
+  let successfulThisMonth = 0;
+  for (const date of successDates) {
+    if (getWeekStart(date) === weekKey) {
+      successfulThisWeek += 1;
+    }
+    if (date.slice(0, 7) === monthKey) {
+      successfulThisMonth += 1;
+    }
+  }
 
   const start = getHabitTrackingStart(habit);
   const daysTracked = Math.max(
@@ -202,15 +263,11 @@ export function getHabitCompletionRate(
     if (!isValidLocalDate(start) || !isValidLocalDate(currentWeek)) {
       return null;
     }
+    const successDates = getHabitSuccessDates(habit, today);
     const successfulByWeek = new Map<string, number>();
-    for (const completion of habit.completions) {
-      if (!isValidLocalDate(completion.date) || completion.date > today) {
-        continue;
-      }
-      if (isHabitSuccessfulOnDate(habit, completion.date)) {
-        const weekKey = getWeekStart(completion.date);
-        successfulByWeek.set(weekKey, (successfulByWeek.get(weekKey) ?? 0) + 1);
-      }
+    for (const date of successDates) {
+      const weekKey = getWeekStart(date);
+      successfulByWeek.set(weekKey, (successfulByWeek.get(weekKey) ?? 0) + 1);
     }
     let successfulWeeks = 0;
     let resolvedWeeks = 0;
@@ -227,31 +284,25 @@ export function getHabitCompletionRate(
   }
 
   const start = getHabitTrackingStart(habit);
-  const resolvedDays = (() => {
-    let count = 0;
-    for (let date = start; date <= today; date = addDays(date, 1)) {
-      if (isHabitScheduledForDate(habit, date) && date !== today) {
-        count += 1;
-      }
-    }
-    return count;
-  })();
+  const successDates = getHabitSuccessDates(habit, today);
+  // Number of resolved (fully past, non-today) scheduled days in [start, today].
+  let resolvedDays = countScheduledDaysInRange(habit, start, today) - (isHabitScheduledForDate(habit, today) ? 1 : 0);
+  if (resolvedDays < 0) {
+    resolvedDays = 0;
+  }
   if (resolvedDays === 0) {
     return null;
   }
-  const successfulDays = (() => {
-    let count = 0;
-    for (let date = start; date <= today; date = addDays(date, 1)) {
-      if (
-        isHabitScheduledForDate(habit, date) &&
-        date !== today &&
-        isHabitSuccessfulOnDate(habit, date)
-      ) {
-        count += 1;
-      }
+  let successfulDays = 0;
+  for (const date of successDates) {
+    if (
+      date >= start &&
+      date !== today &&
+      isHabitScheduledForDate(habit, date)
+    ) {
+      successfulDays += 1;
     }
-    return count;
-  })();
+  }
   return Math.round((successfulDays / resolvedDays) * 100);
 }
 

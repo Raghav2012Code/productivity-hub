@@ -1,13 +1,14 @@
 import type { Habit, Task } from "@/types";
 import { addDays, getWeekStart, isValidLocalDate, todayLocalDate } from "./dates";
 import { isHabitRelevantOnDate } from "./schedule";
+import type { HabitStatistics } from "./statistics";
 import { getHabitStatistics } from "./statistics";
 import { isHabitSuccessfulOnDate } from "./streaks";
 import {
   isRecurringTask,
   isTaskOverdue,
 } from "./tasks";
-import { getDailyProductivityScore, getWeeklyProductivityHistory } from "./productivity";
+import { getWeeklyProductivityHistory } from "./productivity";
 
 /** Label used in `TaskPriorityDistribution`. */
 export type PriorityLabel = "High" | "Medium" | "Low";
@@ -192,8 +193,9 @@ function habitInsight(
   window: readonly string[],
   weekStart: string,
   today: string,
+  statsByHabit?: ReadonlyMap<string, HabitStatistics>,
 ): HabitInsight {
-  const stats = getHabitStatistics(habit, today);
+  const stats = statsByHabit?.get(habit.id) ?? getHabitStatistics(habit, today);
   const weeklyCompletions = habit.completions.reduce(
     (count, completion) =>
       isValidLocalDate(completion.date) &&
@@ -224,12 +226,13 @@ function habitInsight(
 function weeklyHabitInsights(
   habits: readonly Habit[],
   date: string,
+  statsByHabit?: ReadonlyMap<string, HabitStatistics>,
 ): HabitInsight[] {
   const window = getWeeklyWindow(date);
   const weekStart = getWeekStart(date);
   const active = habits.filter((habit) => habit.status === "active");
   return active
-    .map((habit) => habitInsight(habit, window, weekStart, date))
+    .map((habit) => habitInsight(habit, window, weekStart, date, statsByHabit))
     .sort(
       (a, b) =>
         b.consistency - a.consistency ||
@@ -372,14 +375,46 @@ export function getWeeklyInsights(
   tasks: readonly Task[],
   date = todayLocalDate(),
 ): WeeklyInsights {
-  const history = getWeeklyScoreHistory(habits, tasks, date);
+  // Score the 7-day window once and derive history, best/worst day, the
+  // average, and the week-over-week score trend from it — previously each of
+  // these re-scored the same 7 days independently.
+  const week = getWeeklyProductivityHistory(habits, tasks, date);
+  const history: ProductivityScorePoint[] = week.days.map((day) => ({
+    date: day.date,
+    score: day.score,
+  }));
   const averageScore = Math.round(
     history.reduce((sum, day) => sum + day.score, 0) / history.length,
   );
-  const mostProductiveDay = getMostProductiveDay(habits, tasks, date);
-  const leastProductiveDay = getLeastProductiveDay(habits, tasks, date);
+  const mostProductiveDay = week.bestDay
+    ? { date: week.bestDay.date, score: week.bestDay.score }
+    : undefined;
+  const leastProductiveDay = week.worstDay
+    ? { date: week.worstDay.date, score: week.worstDay.score }
+    : undefined;
 
-  const habitsList = weeklyHabitInsights(habits, date);
+  const previousEnd = addDays(date, -7);
+  const previousWeek = getWeeklyProductivityHistory(habits, tasks, previousEnd);
+  const previousAverage = Math.round(
+    previousWeek.days.reduce((sum, day) => sum + day.score, 0) /
+      previousWeek.days.length,
+  );
+  const currentAverage = averageScore;
+  const scoreTrend: WeekTrend =
+    previousAverage === 0 && currentAverage === 0
+      ? { current: currentAverage, previous: previousAverage, direction: null }
+      : currentAverage === previousAverage
+        ? { current: currentAverage, previous: previousAverage, direction: "stable" }
+        : currentAverage > previousAverage
+          ? { current: currentAverage, previous: previousAverage, direction: "improving" }
+          : { current: currentAverage, previous: previousAverage, direction: "declining" };
+
+  const activeHabits = habits.filter((habit) => habit.status === "active");
+  const statsByHabit = new Map(
+    activeHabits.map((habit) => [habit.id, getHabitStatistics(habit, date)]),
+  );
+
+  const habitsList = weeklyHabitInsights(habits, date, statsByHabit);
   const bestPerformingHabit = habitsList.find(
     (insight) => insight.scheduledThisWeek > 0,
   );
@@ -396,19 +431,18 @@ export function getWeeklyInsights(
             100,
         );
 
-  const activeHabits = habits.filter((habit) => habit.status === "active");
   const averageHabitStreak =
     activeHabits.length === 0
       ? 0
       : Math.round(
           activeHabits.reduce(
-            (sum, habit) => sum + getHabitStatistics(habit, date).currentStreak,
+            (sum, habit) => sum + (statsByHabit.get(habit.id)?.currentStreak ?? 0),
             0,
           ) / activeHabits.length,
         );
   const bestStreak = activeHabits.reduce(
     (max, habit) =>
-      Math.max(max, getHabitStatistics(habit, date).currentStreak),
+      Math.max(max, statsByHabit.get(habit.id)?.currentStreak ?? 0),
     0,
   );
 
@@ -436,12 +470,7 @@ export function getWeeklyInsights(
     averageScore,
     averageHabitStreak,
     bestStreak,
-    scoreTrend: compareWindows(
-      habits,
-      tasks,
-      date,
-      (hs, ts, end) => getDailyProductivityScore(hs, ts, end).score,
-    ),
+    scoreTrend,
     habitsTrend: compareWindows(habits, tasks, date, habitsCompletedInWindow),
     tasksTrend: compareWindows(habits, tasks, date, tasksCompletedInWindow),
     overdueTrend: compareWindowsLowerIsBetter(

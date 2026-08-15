@@ -1,6 +1,7 @@
 import type { Habit, Task } from "@/types";
 import { addDays, todayLocalDate } from "./dates";
 import { isHabitRelevantOnDate } from "./schedule";
+import type { HabitStatistics } from "./statistics";
 import { getHabitStatistics } from "./statistics";
 import { isHabitSuccessfulOnDate } from "./streaks";
 import {
@@ -79,10 +80,16 @@ export interface TaskContribution {
  * ratio. Streak info is still exposed on the result for display.
  *
  * Archived habits are excluded everywhere.
+ *
+ * `statsByHabit` optionally supplies precomputed per-habit statistics keyed
+ * by habit id (computed for the same `date`); when omitted they are computed
+ * on demand with `date` as the snapshot. Reusing a map across a window of
+ * scored days avoids recomputing the same lifetime stats for each day.
  */
 export function getHabitProductivityContribution(
   habits: readonly Habit[],
   date = todayLocalDate(),
+  statsByHabit?: ReadonlyMap<string, HabitStatistics>,
 ): HabitContribution {
   const active = habits.filter((habit) => habit.status === "active");
 
@@ -100,8 +107,11 @@ export function getHabitProductivityContribution(
     scheduled.length === 0 ? 0 : completed.length / scheduled.length;
   const completionScore = completionRatio * 40;
 
-  const rateValues = active
-    .map((habit) => getHabitStatistics(habit, date).completionRate)
+  const stats = active.map((habit) =>
+    statsByHabit?.get(habit.id) ?? getHabitStatistics(habit, date),
+  );
+  const rateValues = stats
+    .map((stat) => stat.completionRate)
     .filter((rate): rate is number => rate !== null);
   const averageCompletionRate =
     rateValues.length === 0
@@ -110,8 +120,8 @@ export function getHabitProductivityContribution(
   const rateBonus =
     averageCompletionRate === null ? 0 : (averageCompletionRate / 100) * 10;
 
-  const longestActiveStreak = active.reduce(
-    (max, habit) => Math.max(max, getHabitStatistics(habit, date).currentStreak),
+  const longestActiveStreak = stats.reduce(
+    (max, stat) => Math.max(max, stat.currentStreak),
     0,
   );
 
@@ -196,13 +206,20 @@ export function getTaskProductivityContribution(
  * penalized — a day with only habits scores out of 100 on the habit half alone
  * (the task half simply contributes nothing). This keeps new users from being
  * punished for having no tasks.
+ *
+ * `statsByHabit` optionally supplies precomputed per-habit statistics keyed
+ * by habit id (computed for the same `date`). When omitted, each habit's
+ * statistics are computed on demand with `date` as the snapshot. Callers that
+ * score many days (weekly/monthly windows) can compute each day's stats once
+ * and reuse them across the window.
  */
 export function getDailyProductivityScore(
   habits: readonly Habit[],
   tasks: readonly Task[],
   date = todayLocalDate(),
+  statsByHabit?: ReadonlyMap<string, HabitStatistics>,
 ): DailyProductivityScore {
-  const habit = getHabitProductivityContribution(habits, date);
+  const habit = getHabitProductivityContribution(habits, date, statsByHabit);
   const task = getTaskProductivityContribution(tasks, date);
 
   const score = Math.round(

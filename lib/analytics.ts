@@ -1,5 +1,6 @@
 import type { Habit, Task } from "@/types";
 import { addDays, getLocalWeekday, getWeekStart, isValidLocalDate, todayLocalDate } from "./dates";
+import type { HabitStatistics } from "./statistics";
 import { getHabitStatistics } from "./statistics";
 import { isHabitSuccessfulOnDate } from "./streaks";
 import {
@@ -44,16 +45,6 @@ export interface ActivityHeatmap {
 
 const WEEKDAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"] as const;
 
-/** Whether a habit has a successful completion on a date (dedupes dates). */
-function hasSuccessfulCompletion(habit: Habit, date: string): boolean {
-  return habit.completions.some(
-    (completion) =>
-      completion.date === date &&
-      isValidLocalDate(completion.date) &&
-      isHabitSuccessfulOnDate(habit, completion.date),
-  );
-}
-
 /**
  * Builds a GitHub-style activity heatmap for the trailing `weeks` weeks ending
  * with the week containing `today`. Each Monday-start row has seven cells;
@@ -70,18 +61,20 @@ export function buildActivityHeatmap(
   const endDate = addDays(thisWeekStart, 6);
 
   const habitCountByDate = new Map<string, number>();
-  const seenHabitDates = new Set<string>();
   for (const habit of habits) {
+    // Build the set of successful dates once per habit (deduped) instead of
+    // re-scanning completions for every date in the window.
+    const successDates = new Set<string>();
     for (const completion of habit.completions) {
       if (!isValidLocalDate(completion.date)) continue;
       if (completion.date < startWeek || completion.date > endDate) continue;
-      if (!hasSuccessfulCompletion(habit, completion.date)) continue;
-      const key = `${habit.id}:${completion.date}`;
-      if (seenHabitDates.has(key)) continue;
-      seenHabitDates.add(key);
+      if (!isHabitSuccessfulOnDate(habit, completion.date)) continue;
+      successDates.add(completion.date);
+    }
+    for (const date of successDates) {
       habitCountByDate.set(
-        completion.date,
-        (habitCountByDate.get(completion.date) ?? 0) + 1,
+        date,
+        (habitCountByDate.get(date) ?? 0) + 1,
       );
     }
   }
@@ -400,13 +393,15 @@ export function getWeeklyMetricTrend(
   tasks: readonly Task[],
   metric: "score" | "habitsCompleted" | "tasksCompleted" | "overdue",
   date: string = todayLocalDate(),
+  scoreCache?: Map<string, number>,
+  statsCache?: Map<string, HabitStatistics>,
 ): PeriodTrend {
   const previousEnd = addDays(date, -7);
   const currentWindowStart = addDays(date, -(WEEK_WINDOW_DAYS - 1));
   const previousWindowStart = addDays(previousEnd, -(WEEK_WINDOW_DAYS - 1));
 
-  const current = metricValue(habits, tasks, metric, currentWindowStart, date);
-  const previous = metricValue(habits, tasks, metric, previousWindowStart, previousEnd);
+  const current = metricValue(habits, tasks, metric, currentWindowStart, date, scoreCache, statsCache);
+  const previous = metricValue(habits, tasks, metric, previousWindowStart, previousEnd, scoreCache, statsCache);
 
   if (metric === "overdue") {
     return { current, previous, direction: compareValuesLowerIsBetter(current, previous) };
@@ -420,17 +415,46 @@ export function getMonthlyMetricTrend(
   tasks: readonly Task[],
   metric: "score" | "habitsCompleted" | "tasksCompleted" | "overdue",
   date: string = todayLocalDate(),
+  scoreCache?: Map<string, number>,
+  statsCache?: Map<string, HabitStatistics>,
 ): PeriodTrend {
   const monthKey = date.slice(0, 7);
   const previousMonthKey = getPreviousMonthKey(monthKey);
 
-  const current = monthMetricValue(habits, tasks, metric, monthKey);
-  const previous = monthMetricValue(habits, tasks, metric, previousMonthKey);
+  const current = monthMetricValue(habits, tasks, metric, monthKey, scoreCache, statsCache);
+  const previous = monthMetricValue(habits, tasks, metric, previousMonthKey, scoreCache, statsCache);
 
   if (metric === "overdue") {
     return { current, previous, direction: compareValuesLowerIsBetter(current, previous) };
   }
   return { current, previous, direction: compareValues(current, previous) };
+}
+
+/** Key for the per-(habit, date) statistics cache. */
+function statsCacheKey(habitId: string, date: string): string {
+  return `${habitId}:${date}`;
+}
+
+/**
+ * Returns a per-habit stats map for `date`, populating a shared cache so the
+ * same (habit, date) snapshots are computed only once across a dashboard
+ * render (weekly + monthly windows overlap on recent days).
+ */
+function statsByHabitFor(
+  habits: readonly Habit[],
+  date: string,
+  cache?: Map<string, HabitStatistics>,
+): Map<string, HabitStatistics> {
+  const map = new Map<string, HabitStatistics>();
+  for (const habit of habits) {
+    const key = statsCacheKey(habit.id, date);
+    const cached = cache?.get(key);
+    map.set(habit.id, cached ?? getHabitStatistics(habit, date));
+    if (cache && !cached) {
+      cache.set(key, map.get(habit.id)!);
+    }
+  }
+  return map;
 }
 
 function metricValue(
@@ -439,11 +463,19 @@ function metricValue(
   metric: "score" | "habitsCompleted" | "tasksCompleted" | "overdue",
   start: string,
   end: string,
+  scoreCache?: Map<string, number>,
+  statsCache?: Map<string, HabitStatistics>,
 ): number {
   if (metric === "score") {
     const days = [];
     for (let d = start; ; d = addDays(d, 1)) {
-      days.push(getDailyProductivityScore(habits, tasks, d).score);
+      let score = scoreCache?.get(d);
+      if (score === undefined) {
+        const statsByHabit = statsByHabitFor(habits, d, statsCache);
+        score = getDailyProductivityScore(habits, tasks, d, statsByHabit).score;
+        scoreCache?.set(d, score);
+      }
+      days.push(score);
       if (d === end) break;
     }
     return days.length === 0 ? 0 : Math.round(days.reduce((sum, s) => sum + s, 0) / days.length);
@@ -481,13 +513,21 @@ function monthMetricValue(
   tasks: readonly Task[],
   metric: "score" | "habitsCompleted" | "tasksCompleted" | "overdue",
   monthKey: string,
+  scoreCache?: Map<string, number>,
+  statsCache?: Map<string, HabitStatistics>,
 ): number {
   if (metric === "score") {
     const start = getMonthStartDate(monthKey);
     const end = getMonthEndDate(monthKey);
     const days = [];
     for (let d = start; ; d = addDays(d, 1)) {
-      days.push(getDailyProductivityScore(habits, tasks, d).score);
+      let score = scoreCache?.get(d);
+      if (score === undefined) {
+        const statsByHabit = statsByHabitFor(habits, d, statsCache);
+        score = getDailyProductivityScore(habits, tasks, d, statsByHabit).score;
+        scoreCache?.set(d, score);
+      }
+      days.push(score);
       if (d === end) break;
     }
     return days.length === 0 ? 0 : Math.round(days.reduce((sum, s) => sum + s, 0) / days.length);
@@ -545,25 +585,33 @@ export function getMostActiveWeekday(heatmap: ActivityHeatmap): string | null {
 /**
  * Generates deterministic rule-based insights from the analytics data.
  * No AI, no randomness — pure thresholds over derived values.
+ *
+ * `scoreCache`/`statsCache` optionally share per-date productivity scores and
+ * per-(habit, date) statistics with the caller so overlapping day ranges are
+ * not scored twice per dashboard render.
  */
 export function generateInsights(
   habits: readonly Habit[],
   tasks: readonly Task[],
   today: string = todayLocalDate(),
+  scoreCache?: Map<string, number>,
+  statsCache?: Map<string, HabitStatistics>,
 ): AnalyticsInsight[] {
   const insights: AnalyticsInsight[] = [];
   const heatmap = buildActivityHeatmap(habits, tasks, today, 12);
-  const weekly = getWeeklyMetricTrend(habits, tasks, "score", today);
+  const weekly = getWeeklyMetricTrend(habits, tasks, "score", today, scoreCache, statsCache);
   const weeklyHabits = getWeeklyMetricTrend(habits, tasks, "habitsCompleted", today);
   const weeklyTasks = getWeeklyMetricTrend(habits, tasks, "tasksCompleted", today);
   const monthlyTasks = getMonthlyMetricTrend(habits, tasks, "tasksCompleted", today);
 
   // Streak insight: current vs previous week's best streak.
-  const stats = habits.map((habit) => getHabitStatistics(habit, today));
+  const statsToday = statsByHabitFor(habits, today, statsCache);
+  const statsLastWeek = statsByHabitFor(habits, addDays(today, -7), statsCache);
+  const stats = habits.map((habit) => statsToday.get(habit.id)!);
   const activeStats = stats.filter((s) => s.habit.status === "active");
   const bestStreakNow = activeStats.reduce((max, s) => Math.max(max, s.currentStreak), 0);
   const previousBestStreak = habits.reduce((max, habit) => {
-    const previous = getHabitStatistics(habit, addDays(today, -7)).currentStreak;
+    const previous = statsLastWeek.get(habit.id)?.currentStreak ?? 0;
     return Math.max(max, previous);
   }, 0);
 
@@ -696,6 +744,12 @@ export function getAnalyticsDashboard(
   const hasHistoricalData =
     heatmap.weeks.some((week) => week.days.some((day) => day !== null && day.total > 0));
 
+  // Share one per-date productivity-score cache and one per-(habit, date)
+  // statistics cache across the weekly/monthly trends and insights so
+  // overlapping day ranges are scored/derived only once.
+  const scoreCache = new Map<string, number>();
+  const statsCache = new Map<string, HabitStatistics>();
+
   return {
     heatmap,
     heatmapMax: heatmapMaxActivity(heatmap),
@@ -706,18 +760,18 @@ export function getAnalyticsDashboard(
     priorityDistribution: getTaskPriorityDistribution(tasks),
     statusDistribution: getTaskStatusDistribution(tasks),
     weeklyTrends: {
-      score: getWeeklyMetricTrend(habits, tasks, "score", today),
+      score: getWeeklyMetricTrend(habits, tasks, "score", today, scoreCache, statsCache),
       habitsCompleted: getWeeklyMetricTrend(habits, tasks, "habitsCompleted", today),
       tasksCompleted: getWeeklyMetricTrend(habits, tasks, "tasksCompleted", today),
       overdue: getWeeklyMetricTrend(habits, tasks, "overdue", today),
     },
     monthlyTrends: {
-      score: getMonthlyMetricTrend(habits, tasks, "score", today),
+      score: getMonthlyMetricTrend(habits, tasks, "score", today, scoreCache, statsCache),
       habitsCompleted: getMonthlyMetricTrend(habits, tasks, "habitsCompleted", today),
       tasksCompleted: getMonthlyMetricTrend(habits, tasks, "tasksCompleted", today),
       overdue: getMonthlyMetricTrend(habits, tasks, "overdue", today),
     },
-    insights: generateInsights(habits, tasks, today),
+    insights: generateInsights(habits, tasks, today, scoreCache, statsCache),
     hasData: habits.length > 0 || tasks.length > 0,
     hasHistoricalData,
   };
