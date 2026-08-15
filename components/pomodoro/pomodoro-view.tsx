@@ -12,8 +12,15 @@ import type { PomodoroMode, Task } from "@/types";
 import { getAllTasks } from "@/lib/db/tasks";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { cn } from "@/lib/utils";
-import { ChartColumn, History, Pause, Play, RotateCcw, SkipForward, Timer } from "lucide-react";
+import { History, Pause, Play, RotateCcw, SkipForward, Timer } from "lucide-react";
 
 const MODES: PomodoroMode[] = ["focus", "shortBreak", "longBreak"];
 
@@ -79,26 +86,15 @@ export function PomodoroView() {
             A Pomodoro timer for focused work and restorative breaks.
           </p>
         </div>
-        <div className="flex items-center gap-2">
-          <Button
-            variant="outline"
-            size="sm"
-            nativeButton={false}
-            render={<Link href="/focus/analytics" />}
-          >
-            <ChartColumn />
-            Analytics
-          </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            nativeButton={false}
-            render={<Link href="/focus/history" />}
-          >
-            <History />
-            History
-          </Button>
-        </div>
+        <Button
+          variant="outline"
+          size="sm"
+          nativeButton={false}
+          render={<Link href="/focus/history" />}
+        >
+          <History />
+          History
+        </Button>
       </header>
 
       <Card className="rounded-2xl">
@@ -230,23 +226,26 @@ export function PomodoroView() {
               >
                 Associating with a task
               </label>
-              <select
-                id="focus-task"
+              <Select
                 value={associatedTaskId ?? ""}
-                onChange={(event) =>
-                  setAssociatedTask(event.target.value || undefined)
+                onValueChange={(value) =>
+                  setAssociatedTask(value || undefined)
                 }
-                className="h-9 w-full rounded-lg border border-border bg-background px-2.5 text-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50 dark:border-input dark:bg-input/30"
               >
-                <option value="">No task</option>
-                {tasks
-                  .filter((task) => task.status !== "archived")
-                  .map((task) => (
-                    <option key={task.id} value={task.id}>
-                      {task.title}
-                    </option>
-                  ))}
-              </select>
+                <SelectTrigger id="focus-task" className="w-full">
+                  <SelectValue placeholder="No task" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="">No task</SelectItem>
+                  {tasks
+                    .filter((task) => task.status !== "archived")
+                    .map((task) => (
+                      <SelectItem key={task.id} value={task.id}>
+                        {task.title}
+                      </SelectItem>
+                    ))}
+                </SelectContent>
+              </Select>
               <p className="text-xs text-muted-foreground">
                 The selected task will be attached to your next completed
                 focus session.

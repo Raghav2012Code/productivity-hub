@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardFooter } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
 import {
   Select,
   SelectContent,
@@ -135,7 +136,7 @@ export function TaskForm({ task, onSaved, onCancel }: TaskFormProps) {
 
           <div className="grid gap-1.5">
             <Label htmlFor="task-description">Description (optional)</Label>
-            <textarea
+            <Textarea
               id="task-description"
               placeholder="Notes, acceptance criteria…"
               maxLength={400}
@@ -145,7 +146,6 @@ export function TaskForm({ task, onSaved, onCancel }: TaskFormProps) {
               aria-describedby={
                 errors.description ? "task-description-error" : undefined
               }
-              className="min-h-20 w-full rounded-lg border border-input bg-transparent px-2.5 py-2 text-sm outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
             />
             {errors.description && (
               <p
