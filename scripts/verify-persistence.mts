@@ -2821,8 +2821,140 @@ async function main() {
   assert.deepEqual(getFocusTotals([]), { count: 0, completedCount: 0, totalDurationMs: 0 }, "empty totals are zeroed");
   assert.deepEqual(getFocusDailyTotals([]), [], "no daily totals when empty");
 
+  // Focus analytics — pure domain metrics over the focus history
+  const {
+    getFocusMetrics,
+    getFocusTimeForDay,
+    getFocusTimeForWeek,
+    getFocusTimeForMonth,
+    countCompletedOnDay,
+    countCompletedInWeek,
+    countCompletedInMonth,
+    buildFocusHeatmap,
+    focusHeatmapMax,
+    getFocusTimeTrends,
+    getFocusWeekdayDistribution,
+    getFocusMonthlyDistribution,
+    getLongestFocusStreak,
+    getAverageSessionsPerDay,
+    getPeakFocusHour,
+    getMostProductiveWeekday,
+    generateFocusInsights,
+    getFocusAnalyticsDashboard,
+  } = await import("../lib/focus-analytics");
+
+  // Build a deterministic session history across days/weeks.
+  const FA_DAY_MS = 86_400_000;
+  const faNow = new Date("2026-08-15T12:00:00").getTime(); // Saturday
+  const faTodayStart = new Date("2026-08-15T00:00:00").getTime();
+
+  // Helper: a completed focus session ending at a given time, 25 min long.
+  const fs25 = (endMs: number, id: string, completed = true) =>
+    createFocusSession(
+      {
+        mode: "focus",
+        startTime: endMs - 25 * 60_000,
+        endTime: endMs,
+        completed,
+      },
+      faNow,
+      id,
+    );
+
+  const faSessions = [
+    fs25(faTodayStart + 9 * 3_600_000, "fa-1"), // Sat 08-15, 9:00–9:25
+    fs25(faTodayStart + 11 * 3_600_000, "fa-2"), // Sat 08-15, 11:00–11:25
+    fs25(faTodayStart - FA_DAY_MS + 10 * 3_600_000, "fa-3"), // Fri 08-14
+    fs25(faTodayStart - 8 * FA_DAY_MS + 10 * 3_600_000, "fa-4"), // Sat 08-07 (last week)
+    fs25(faTodayStart - 20 * FA_DAY_MS + 10 * 3_600_000, "fa-5"), // Sat 07-25 (last month)
+    fs25(faTodayStart - 20 * FA_DAY_MS + 13 * 3_600_000, "fa-6", false), // partial
+  ];
+
+  // Core metrics
+  const faMetrics = getFocusMetrics(faSessions);
+  assert.equal(faMetrics.totalCount, 6, "metrics count all sessions");
+  assert.equal(faMetrics.completedCount, 5, "metrics count completed sessions");
+  assert.equal(faMetrics.totalFocusMs, 6 * 25 * 60_000, "total focus time sums all session durations");
+  assert.equal(faMetrics.longestSessionMs, 25 * 60_000, "longest session is 25 minutes");
+  assert.equal(faMetrics.averageSessionMs, 25 * 60_000, "average session is 25 minutes");
+  const faEmptyMetrics = getFocusMetrics([]);
+  assert.deepEqual(faEmptyMetrics, { totalFocusMs: 0, averageSessionMs: 0, longestSessionMs: 0, completedCount: 0, totalCount: 0 }, "empty metrics are zeroed");
+
+  // Per-period focus time + completion counts
+  assert.equal(getFocusTimeForDay(faSessions, "2026-08-15"), 2 * 25 * 60_000, "focus time for today sums both sessions");
+  assert.equal(getFocusTimeForWeek(faSessions, "2026-08-10"), 3 * 25 * 60_000, "this week includes 14th + 15th");
+  assert.equal(getFocusTimeForMonth(faSessions, "2026-08"), 4 * 25 * 60_000, "this month includes the 7th");
+  assert.equal(countCompletedOnDay(faSessions, "2026-08-15"), 2, "two completed today");
+  assert.equal(countCompletedInWeek(faSessions, "2026-08-10"), 3, "three completed this week");
+  assert.equal(countCompletedInMonth(faSessions, "2026-08"), 4, "four completed this month");
+
+  // Heatmap: weekly rows, local dates, future null, max scaling
+  const faHeatmap = buildFocusHeatmap(faSessions, faNow, 12);
+  assert.equal(faHeatmap.weeks.length, 12, "heatmap has twelve weekly rows");
+  assert.equal(faHeatmap.weeks[0].days.length, 7, "each row has seven cells");
+  const faWeekOfAug10 = faHeatmap.weeks.find((w) => w.weekStart === "2026-08-10");
+  assert.ok(faWeekOfAug10, "heatmap contains the current week");
+  const faSat15 = faWeekOfAug10?.days[5];
+  assert.equal(faSat15?.focusMs, 2 * 25 * 60_000, "Saturday cell totals both sessions");
+  const faFri14 = faWeekOfAug10?.days[4];
+  assert.equal(faFri14?.focusMs, 25 * 60_000, "Friday cell totals one session");
+  const faFutureCell = faWeekOfAug10?.days[6];
+  assert.equal(faFutureCell, null, "Sunday (08-16) is after today and is a null placeholder");
+  assert.equal(focusHeatmapMax(faHeatmap), 2 * 25 * 60_000, "max is the busiest day");
+
+  // Trends: week vs week, month vs month
+  const faTrends = getFocusTimeTrends(faSessions, faNow);
+  assert.equal(faTrends.weekly.current, 3 * 25 * 60_000, "current week focus time");
+  assert.equal(faTrends.weekly.previous, 25 * 60_000, "last week focus time (08-07)");
+  assert.equal(faTrends.weekly.direction, "improving", "this week improves on last week");
+  assert.equal(faTrends.monthly.direction, "improving", "this month improves on last month");
+  const faEmptyTrends = getFocusTimeTrends([], faNow);
+  assert.equal(faEmptyTrends.weekly.direction, "stable", "two empty weeks are stable");
+  assert.equal(faEmptyTrends.monthly.direction, "stable", "two empty months are stable");
+
+  // Distributions
+  const faWeekday = getFocusWeekdayDistribution(faSessions);
+  assert.equal(faWeekday.length, 7, "weekday distribution covers all seven days");
+  assert.equal(faWeekday[5].weekday, "Sat", "index 5 is Saturday");
+  assert.equal(faWeekday[5].focusMs, 2 * 25 * 60_000, "Saturday holds the 08-15 pair");
+  assert.equal(faWeekday[4].count, 2, "Friday has the 08-14 and 08-07 sessions");
+  assert.equal(faWeekday[6].focusMs, 2 * 25 * 60_000, "Sunday holds the 07-26 pair");
+  const faMonthly = getFocusMonthlyDistribution(faSessions);
+  assert.equal(faMonthly.length, 2, "monthly distribution spans two months");
+  assert.equal(faMonthly[0].monthKey, "2026-07", "older month sorts first");
+
+  // Focus streaks + averages
+  assert.equal(getLongestFocusStreak(faSessions, faNow), 2, "Saturday + Friday is a two-day streak");
+  assert.equal(getLongestFocusStreak([fs25(faTodayStart, "fa-x")], faNow), 1, "a single day is a one-day streak");
+  assert.equal(getLongestFocusStreak([], faNow), 0, "no sessions → zero streak");
+  const avgPerDay = getAverageSessionsPerDay(faSessions, faNow, 30);
+  assert.ok(avgPerDay > 0 && avgPerDay < 1, "average sessions per day is fractional over 30 days");
+  assert.equal(getAverageSessionsPerDay([], faNow, 30), 0, "empty → zero average");
+
+  // Insights
+  assert.equal(getPeakFocusHour([fs25(faTodayStart + 9 * 3_600_000, "fa-h")]), 8, "peak hour is the session's start hour (8:35 start)");
+  assert.equal(getMostProductiveWeekday(faSessions), "Fri", "Friday is the most productive weekday (earliest of the three-way 50-min tie)");
+  assert.equal(getMostProductiveWeekday([]), null, "no sessions → no productive weekday");
+  const faInsights = generateFocusInsights(faSessions, faNow);
+  assert.ok(faInsights.length > 0, "insights are generated from data");
+  assert.ok(faInsights.some((i) => i.key === "longest-streak"), "streak insight present");
+  assert.ok(faInsights.some((i) => i.key === "productive-day"), "productive-day insight present");
+  assert.ok(faInsights.some((i) => i.key === "peak-hour"), "peak-hour insight present");
+  assert.equal(generateFocusInsights([], faNow).length, 0, "no insights when empty");
+
+  // Aggregate dashboard: everything derived, empty states safe
+  const faDashboard = getFocusAnalyticsDashboard(faSessions, faNow);
+  assert.equal(faDashboard.hasData, true, "dashboard has data");
+  assert.equal(faDashboard.longestStreak, 2, "dashboard exposes the streak");
+  assert.equal(faDashboard.mostProductiveWeekday, "Fri", "dashboard exposes the peak day");
+  assert.ok(faDashboard.heatmap.weeks.length > 0, "dashboard heatmap has rows");
+  const faEmptyDashboard = getFocusAnalyticsDashboard([], faNow);
+  assert.equal(faEmptyDashboard.hasData, false, "empty dashboard has no data");
+  assert.equal(faEmptyDashboard.insights.length, 0, "empty dashboard has no insights");
+  assert.equal(faEmptyDashboard.metrics.totalCount, 0, "empty dashboard metrics are zeroed");
+
   console.log(
-    "✓ persistence verified: CRUD, completions, errors, SSR guard, habit create/edit/lifecycle & validation + completion behavior + scheduling + dashboard relevance + streak engine + grace days + task domain & repository + habit statistics + task domain/lifecycle/validation + recurring tasks + Today view + unified calendar + productivity score + weekly insights + pomodoro timer + focus sessions",
+    "✓ persistence verified: CRUD, completions, errors, SSR guard, habit create/edit/lifecycle & validation + completion behavior + scheduling + dashboard relevance + streak engine + grace days + task domain & repository + habit statistics + task domain/lifecycle/validation + recurring tasks + Today view + unified calendar + productivity score + weekly insights + pomodoro timer + focus sessions + focus analytics",
   );
 }
 

@@ -32,12 +32,12 @@ Status document for the current state of the application. It reflects what is im
 - Focus-session history: completed sessions recorded as first-class entities
 - History page with Today / This week / This month / All time filters
 - Daily and weekly totals, completed-session count, and optional task association
+- Focus analytics: focus-time metrics, activity heatmap, week/month trends, weekday/monthly distributions, focus streaks, and rule-based insights
 
 ## Explicitly out of scope
 
 The following are not being implemented in V1:
 
-- Focus analytics / session insights
 - Notifications
 - Sounds
 - Advanced analytics / chart libraries

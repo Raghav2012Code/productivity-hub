@@ -42,7 +42,8 @@ public/           # static assets
 | Weekly insights | `eed9f49`, `2bebe63`, `57c4a94`, `fb24245` | `lib/insights.ts` |
 | Analytics dashboard | `db7d21d` | `lib/analytics.ts`, `components/productivity/` |
 | Pomodoro timer | `6ede256` | `lib/pomodoro.ts`, `hooks/use-pomodoro.ts`, `components/pomodoro/` |
-| Focus sessions | this phase | `lib/focus.ts`, `lib/db/focus.ts`, `components/pomodoro/focus-history-view.tsx` |
+| Focus sessions | `4d1a152` | `lib/focus.ts`, `lib/db/focus.ts`, `components/pomodoro/focus-history-view.tsx` |
+| Focus analytics | this phase | `lib/focus-analytics.ts`, `components/focus/analytics/` |
 
 ## Routes
 
@@ -57,6 +58,7 @@ public/           # static assets
 | `/tasks` | Tasks list | `TasksListView` |
 | `/focus` | Pomodoro timer | `PomodoroView` |
 | `/focus/history` | Focus-session history | `FocusHistoryView` |
+| `/focus/analytics` | Focus analytics | `FocusAnalyticsView` |
 | `/calendar` | Unified calendar | `CalendarView` |
 | `/statistics` | Habit statistics | `StatisticsView` |
 | `/productivity` | Analytics dashboard | `ProductivityView` |
@@ -74,6 +76,7 @@ public/           # static assets
 - **`lib/analytics.ts`** — analytics dashboard aggregate: activity heatmap, habit/task distributions, rankings, weekly + monthly trends, rule-based insights.
 - **`lib/pomodoro.ts`** — pure timer engine: modes, state machine (idle/running/paused/completed), start/pause/resume/reset/skip, cycle (4 focus → long break), derived elapsed/remaining/progress.
 - **`lib/focus.ts`** — focus-session history domain: `createFocusSession`, period filtering (today/week/month/all), daily/weekly totals, duration/time formatters.
+- **`lib/focus-analytics.ts`** — pure focus metrics: totals, averages, longest session, heatmap, week/month trends, weekday/monthly distributions, focus streaks, peak hour, rule-based insights.
 - **`lib/theme.tsx` + `lib/theme-utils.ts`** — light/dark/system theming with FOUC guard.
 - **`lib/dates.ts`** — local-date helpers (Monday-start weeks, `YYYY-MM-DD` keys; UTC deliberately avoided).
 
@@ -112,8 +115,8 @@ No test framework is installed by design; `verify:persistence` is the regression
 
 ## Current position
 
-- **Completed phases:** foundation → habits (CRUD/scheduling/streaks/grace/history/dashboard) → tasks + Today + recurring → overview (calendar/statistics/theme/productivity score) → weekly insights → analytics dashboard → Pomodoro timer → focus-session history.
-- **Current phase:** Phase 4.2 (Focus sessions) — implemented. Next per the roadmap: focus analytics / session insights (out of V1 scope).
+- **Completed phases:** foundation → habits (CRUD/scheduling/streaks/grace/history/dashboard) → tasks + Today + recurring → overview (calendar/statistics/theme/productivity score) → weekly insights → analytics dashboard → Pomodoro timer → focus-session history → focus analytics.
+- **Current phase:** Phase 4.3 (Focus analytics) — implemented. The V1 feature set is complete per the roadmap.
 
 ## Known limitations
 

@@ -13,7 +13,7 @@ import { getAllTasks } from "@/lib/db/tasks";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
-import { History, Pause, Play, RotateCcw, SkipForward, Timer } from "lucide-react";
+import { ChartColumn, History, Pause, Play, RotateCcw, SkipForward, Timer } from "lucide-react";
 
 const MODES: PomodoroMode[] = ["focus", "shortBreak", "longBreak"];
 
@@ -79,15 +79,26 @@ export function PomodoroView() {
             A Pomodoro timer for focused work and restorative breaks.
           </p>
         </div>
-        <Button
-          variant="outline"
-          size="sm"
-          nativeButton={false}
-          render={<Link href="/focus/history" />}
-        >
-          <History />
-          History
-        </Button>
+        <div className="flex items-center gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            nativeButton={false}
+            render={<Link href="/focus/analytics" />}
+          >
+            <ChartColumn />
+            Analytics
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            nativeButton={false}
+            render={<Link href="/focus/history" />}
+          >
+            <History />
+            History
+          </Button>
+        </div>
       </header>
 
       <Card className="rounded-2xl">
