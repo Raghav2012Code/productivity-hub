@@ -2358,6 +2358,190 @@ async function main() {
   assert.equal(emptyStreaks.bestStreak, 0, "no habits → best streak is 0");
   assert.equal(emptyStreaks.averageHabitStreak, 0, "no habits → average streak is 0");
 
+  // Analytics dashboard — pure domain module (heatmap, trends, rankings, insights)
+  const {
+    buildActivityHeatmap,
+    heatmapMaxActivity,
+    getHabitCompletionDistribution,
+    getTopHabits,
+    getWeakestHabits,
+    getStreakLeaderboard,
+    getTaskPriorityDistribution,
+    getTaskStatusDistribution,
+    countTasksCompletedInWindow,
+    countTasksOverdue,
+    countRecurringTasksCompletedInWindow,
+    getWeeklyMetricTrend,
+    getMonthlyMetricTrend,
+    getPreviousMonthKey: getAnalyticsPreviousMonthKey,
+    getMonthEndDate,
+    getMostActiveWeekday,
+    generateInsights,
+    getAnalyticsDashboard,
+  } = await import("../lib/analytics");
+
+  // Heatmap: weekly rows, Monday-start, local dates, future days are null
+  const heatHabit = makeHabit({
+    id: "an-heat",
+    name: "Heat",
+    createdAt: "2026-07-01T08:00:00.000Z",
+    frequency: { kind: "everyDay" },
+    target: { kind: "binary" },
+    completions: [
+      completion("2026-08-10"),
+      completion("2026-08-12"),
+      completion("2026-08-12"), // duplicate date must count once
+      completion("2026-08-16"),
+    ],
+  });
+  const heatTask = makeTask({
+    id: "an-heat-task",
+    title: "Heat task",
+    status: "completed",
+    completedAt: "2026-08-12T09:00:00.000Z",
+  });
+  const heatmap = buildActivityHeatmap([heatHabit], [heatTask], "2026-08-16", 12);
+  assert.equal(heatmap.weeks.length, 12, "heatmap has twelve weekly rows");
+  assert.equal(heatmap.weeks[0].days.length, 7, "each row has seven cells");
+  const weekOfAug10 = heatmap.weeks.find((w) => w.weekStart === "2026-08-10");
+  assert.ok(weekOfAug10, "heatmap contains the current week");
+  const aug10 = weekOfAug10?.days[0];
+  assert.equal(aug10?.date, "2026-08-10", "Monday cell is the row start");
+  assert.equal(aug10?.habitCompletions, 1, "duplicate completion dates count once");
+  const aug12 = weekOfAug10?.days[2];
+  assert.equal(aug12?.habitCompletions, 1, "habit completion counted on its date");
+  assert.equal(aug12?.taskCompletions, 1, "task completion counted on its date");
+  assert.equal(aug12?.total, 2, "total combines habits and tasks");
+  const sunday = weekOfAug10?.days[6];
+  assert.equal(sunday?.habitCompletions, 1, "Sunday completion counted");
+  const future = heatmap.weeks.find((w) => w.weekStart === "2026-08-17");
+  assert.equal(future, undefined, "future weeks are not included");
+  assert.equal(heatmapMaxActivity(heatmap), 2, "max activity is the busiest day");
+
+  // Heatmap with no data: zero cells, still twelve rows
+  const emptyHeatmap = buildActivityHeatmap([], [], "2026-08-16", 12);
+  assert.equal(emptyHeatmap.weeks.length, 12, "empty heatmap still has rows");
+  assert.equal(
+    emptyHeatmap.weeks.every((w) => w.days.every((d) => d === null || d.total === 0)),
+    true,
+    "empty heatmap cells are all zero",
+  );
+
+  // Habit completion distribution buckets
+  const distHabits = [
+    makeHabit({
+      id: "an-dist-high",
+      name: "High",
+      createdAt: "2026-08-01T08:00:00.000Z",
+      frequency: { kind: "weekdays", weekdays: ["mon", "wed", "fri"] },
+      target: { kind: "binary" },
+      completions: [
+        // All scheduled days from creation (08-01) through 08-14:
+        // 08-03, 08-05, 08-07, 08-10, 08-12, 08-14 — 6/6 resolved → 100%
+        completion("2026-08-03"), completion("2026-08-05"), completion("2026-08-07"),
+        completion("2026-08-10"), completion("2026-08-12"), completion("2026-08-14"),
+      ],
+    }),
+    makeHabit({
+      id: "an-dist-low",
+      name: "Low",
+      createdAt: "2026-07-01T08:00:00.000Z",
+      frequency: { kind: "everyDay" },
+      target: { kind: "binary" },
+      completions: [completion("2026-08-10")],
+    }),
+    makeHabit({
+      id: "an-dist-none",
+      name: "None",
+      createdAt: "2026-08-16T08:00:00.000Z",
+      frequency: { kind: "everyDay" },
+      target: { kind: "binary" },
+      completions: [],
+    }),
+  ];
+  const distribution = getHabitCompletionDistribution(distHabits, "2026-08-16");
+  assert.equal(distribution.high, 1, "high bucket counts ≥80% habits");
+  assert.equal(distribution.low, 1, "low bucket counts <50% habits");
+  assert.equal(distribution.none, 1, "none bucket counts no-resolved habits");
+  assert.equal(distribution.medium, 0, "medium bucket is empty here");
+
+  // Rankings: top, weakest, streak leaderboard
+  const rankedHabits = getTopHabits(distHabits, "2026-08-16", 5);
+  assert.equal(rankedHabits[0].habitId, "an-dist-high", "top habit is the highest rate");
+  const weakest = getWeakestHabits(distHabits, "2026-08-16", 5);
+  assert.equal(weakest[0].habitId, "an-dist-low", "weakest habit has the lowest non-null rate");
+  const leaderboard = getStreakLeaderboard(distHabits, "2026-08-16", 5);
+  assert.equal(leaderboard[0].habitId, "an-dist-high", "leaderboard starts with the longest current streak");
+
+  // Task analytics: priority + status distributions, windowed counts
+  const anTasks = [
+    makeTask({ id: "an-t1", title: "High open", priority: "high", status: "todo" }),
+    makeTask({ id: "an-t2", title: "Medium done", priority: "medium", status: "completed", completedAt: "2026-08-12T09:00:00.000Z" }),
+    makeTask({ id: "an-t3", title: "Low open", priority: "low", status: "inProgress" }),
+    makeTask({ id: "an-t4", title: "Archived", priority: "high", status: "archived" }),
+    makeTask({ id: "an-t5", title: "Recurring done", priority: "low", status: "completed", completedAt: "2026-08-14T09:00:00.000Z", recurrence: { kind: "daily" } }),
+    makeTask({ id: "an-t6", title: "Overdue", priority: "medium", status: "todo", dueDate: "2026-08-10" }),
+  ];
+  const priorityDist = getTaskPriorityDistribution(anTasks);
+  assert.deepEqual(priorityDist, { high: 1, medium: 2, low: 2 }, "archived tasks are excluded from priority distribution");
+  const statusDist = getTaskStatusDistribution(anTasks);
+  assert.deepEqual(statusDist, { todo: 2, inProgress: 1, completed: 2, archived: 0 }, "archived tasks are excluded from status distribution");
+  assert.equal(countTasksCompletedInWindow(anTasks, "2026-08-16", 7), 2, "two tasks completed in the window");
+  assert.equal(countTasksOverdue(anTasks, "2026-08-16"), 1, "one overdue task");
+  assert.equal(countRecurringTasksCompletedInWindow(anTasks, "2026-08-16", 7), 1, "one recurring completion in the window");
+
+  // Trend calculations: weekly + monthly, improving/stable/declining
+  const trendPerfect = makeHabit({
+    id: "an-trend-perfect",
+    name: "Trend perfect",
+    createdAt: "2026-07-01T08:00:00.000Z",
+    frequency: { kind: "everyDay" },
+    target: { kind: "binary" },
+    completions: [
+      completion("2026-08-10"), completion("2026-08-11"), completion("2026-08-12"),
+      completion("2026-08-13"), completion("2026-08-14"), completion("2026-08-15"),
+      completion("2026-08-16"),
+    ],
+  });
+  const weeklyTrend = getWeeklyMetricTrend([trendPerfect], [], "habitsCompleted", "2026-08-16");
+  assert.equal(weeklyTrend.current, 7, "current week has seven completions");
+  assert.equal(weeklyTrend.previous, 0, "previous week is empty");
+  assert.equal(weeklyTrend.direction, "improving", "improvement over an empty previous week");
+  const previousMonthKey = getAnalyticsPreviousMonthKey("2026-08");
+  assert.equal(previousMonthKey, "2026-07", "previous month key is correct");
+  assert.equal(getMonthEndDate("2026-08"), "2026-08-31", "month end date is the last day");
+  const monthlyTrend = getMonthlyMetricTrend([trendPerfect], [], "habitsCompleted", "2026-08-16");
+  assert.equal(monthlyTrend.direction, "improving", "monthly trend improves when the current month has data");
+
+  // Overdue trend: more overdue is declining
+  const overdueTrend = getWeeklyMetricTrend([], anTasks, "overdue", "2026-08-16");
+  assert.equal(overdueTrend.direction, "declining", "an overdue task is a decline this week");
+  const emptyTrend = getWeeklyMetricTrend([], [], "tasksCompleted", "2026-08-16");
+  assert.equal(emptyTrend.direction, "stable", "two empty weeks are stable");
+
+  // Insights: rule-based, deterministic
+  const mostActive = getMostActiveWeekday(heatmap);
+  assert.equal(mostActive, "wed", "Wednesday has the most activity");
+  const insights = generateInsights([trendPerfect], [heatTask], "2026-08-16");
+  assert.ok(insights.length > 0, "insights are generated from data");
+  assert.ok(insights.some((i) => i.key === "active-day"), "peak-day insight is present");
+  assert.ok(insights.some((i) => i.key === "streak-up"), "streak-growth insight is present");
+  const emptyInsightList = generateInsights([], [], "2026-08-16");
+  assert.equal(emptyInsightList.length, 0, "no insights for empty data");
+
+  // Aggregate dashboard: everything derived, empty states safe
+  const dashboard = getAnalyticsDashboard(distHabits, anTasks, "2026-08-16");
+  assert.equal(dashboard.hasData, true, "dashboard has data");
+  assert.equal(dashboard.hasHistoricalData, true, "dashboard has historical data");
+  assert.ok(dashboard.heatmap.weeks.length > 0, "dashboard heatmap has rows");
+  assert.ok(dashboard.insights.length > 0, "dashboard generates insights from data");
+  assert.ok(dashboard.insights.some((i) => i.key === "active-day"), "dashboard includes the peak-day insight");
+  const emptyDashboard = getAnalyticsDashboard([], [], "2026-08-16");
+  assert.equal(emptyDashboard.hasData, false, "empty dashboard has no data");
+  assert.equal(emptyDashboard.hasHistoricalData, false, "empty dashboard has no history");
+  assert.deepEqual(emptyDashboard.priorityDistribution, { high: 0, medium: 0, low: 0 }, "empty priority distribution is zeroed");
+  assert.equal(emptyDashboard.insights.length, 0, "empty dashboard has no insights");
+
   await clearHabits();
   await clearTasks();
 

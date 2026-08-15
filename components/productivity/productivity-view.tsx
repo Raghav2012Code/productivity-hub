@@ -13,11 +13,17 @@ import {
   hasProductivityData,
 } from "@/lib/productivity";
 import { getWeeklyInsights } from "@/lib/insights";
+import { getAnalyticsDashboard, type PeriodTrend } from "@/lib/analytics";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { ActivityChart } from "@/components/productivity/activity-chart";
-import { TrendCard } from "@/components/productivity/trend-card";
-import { Plus } from "lucide-react";
+import { Heatmap } from "@/components/productivity/heatmap";
+import { RankingList } from "@/components/productivity/ranking-list";
+import { DistributionList } from "@/components/productivity/distribution";
+import { TrendComparison } from "@/components/productivity/trend-comparison";
+import { InsightList } from "@/components/productivity/insight-list";
+import { ArrowDownRight, ArrowUpRight, Minus, Plus } from "lucide-react";
+import { cn } from "@/lib/utils";
 
 type LoadState = "loading" | "ready";
 
@@ -96,8 +102,12 @@ export function ProductivityView() {
   const habit = getHabitProductivityContribution(habits, today);
   const task = getTaskProductivityContribution(tasks, today);
   const insights = getWeeklyInsights(habits, tasks, today);
+  const analytics = getAnalyticsDashboard(habits, tasks, today);
 
-  const bestHabit = habit.scheduled.find((h) => habit.completed.includes(h));
+  const activeHabits = habits.filter((h) => h.status === "active").length;
+  const activeTasks = tasks.filter(
+    (t) => t.status !== "archived" && t.status !== "completed",
+  ).length;
 
   return (
     <div className="grid gap-6">
@@ -110,309 +120,127 @@ export function ProductivityView() {
         </p>
       </header>
 
-      <section aria-label="Today" className="grid gap-3">
-        <h2 className="text-sm font-medium text-muted-foreground">Today</h2>
-        <div className="grid gap-2.5 sm:grid-cols-2">
+      {/* Section 1 — Overview */}
+      <section aria-label="Overview" className="grid gap-3">
+        <h2 className="text-sm font-medium text-muted-foreground">Overview</h2>
+        <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-5">
           <Card size="sm" className="rounded-2xl">
             <CardContent className="grid gap-1 py-4">
               <p className="text-4xl font-medium tabular-nums">{daily.score}</p>
               <p className="text-xs text-muted-foreground">
-                Today&apos;s productivity score
+                Today&apos;s score
               </p>
             </CardContent>
           </Card>
           <Card size="sm" className="rounded-2xl">
             <CardContent className="grid gap-2 py-4">
-              <div className="flex items-baseline justify-between gap-2">
-                <span className="text-sm font-medium">Habits</span>
-                <span className="text-lg font-medium tabular-nums">
-                  {habit.score} / 50
-                </span>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-sm font-medium">Weekly average</span>
+                <TrendChip trend={analytics.weeklyTrends.score} />
               </div>
-              <div className="flex items-baseline justify-between gap-2">
-                <span className="text-sm font-medium">Tasks</span>
-                <span className="text-lg font-medium tabular-nums">
-                  {task.score} / 50
-                </span>
-              </div>
-              <p className="text-xs text-muted-foreground">
-                {habit.scheduled.length} scheduled · {habit.completed.length}{" "}
-                completed · {task.completed.length} tasks done
-              </p>
-            </CardContent>
-          </Card>
-        </div>
-      </section>
-
-      <section aria-label="Contributions" className="grid gap-3">
-        <h2 className="text-sm font-medium text-muted-foreground">
-          Contributions
-        </h2>
-        <div className="grid gap-2.5">
-          <Card size="sm" className="rounded-2xl">
-            <CardHeader className="gap-0.5">
-              <CardTitle>Habit contribution</CardTitle>
-              <p className="text-xs text-muted-foreground">
-                {habit.completed.length} of {habit.scheduled.length} scheduled
-                habits completed
-              </p>
-            </CardHeader>
-            <CardContent className="grid gap-3">
-              <div className="flex flex-wrap gap-1.5">
-                {habit.completed.map((h) => (
-                  <span
-                    key={h.id}
-                    className="rounded-md bg-emerald-500/15 px-1.5 py-0.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-400"
-                  >
-                    {h.name}
-                  </span>
-                ))}
-                {habit.missed.map((h) => (
-                  <span
-                    key={h.id}
-                    className="rounded-md bg-muted px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground"
-                  >
-                    {h.name}
-                  </span>
-                ))}
-              </div>
-              <dl className="grid grid-cols-2 gap-x-3 gap-y-2 text-xs text-muted-foreground">
-                <div className="flex items-baseline justify-between gap-2">
-                  <dt>Avg completion rate</dt>
-                  <dd className="font-medium tabular-nums text-foreground">
-                    {habit.averageCompletionRate === null
-                      ? "—"
-                      : `${habit.averageCompletionRate}%`}
-                  </dd>
-                </div>
-                <div className="flex items-baseline justify-between gap-2">
-                  <dt>Longest active streak</dt>
-                  <dd className="font-medium tabular-nums text-foreground">
-                    {habit.longestActiveStreak}
-                  </dd>
-                </div>
-              </dl>
-            </CardContent>
-          </Card>
-
-          <Card size="sm" className="rounded-2xl">
-            <CardHeader className="gap-0.5">
-              <CardTitle>Task contribution</CardTitle>
-              <p className="text-xs text-muted-foreground">
-                {task.completed.length} tasks completed · {task.overdue.length}{" "}
-                overdue · {task.dueToday.length} due today
-              </p>
-            </CardHeader>
-            <CardContent className="grid gap-3">
-              {task.completed.length > 0 && (
-                <div className="flex flex-wrap gap-1.5">
-                  {task.completed.map((t) => (
-                    <span
-                      key={t.id}
-                      className="rounded-md bg-sky-500/15 px-1.5 py-0.5 text-[11px] font-medium text-sky-700 dark:text-sky-400"
-                    >
-                      {t.title}
-                    </span>
-                  ))}
-                </div>
-              )}
-              {task.overdue.length > 0 && (
-                <p className="text-xs text-destructive">
-                  {task.overdue.length} overdue{" "}
-                  {task.overdue.length === 1 ? "task" : "tasks"} are dragging
-                  the score down.
-                </p>
-              )}
-            </CardContent>
-          </Card>
-
-          <Card size="sm" className="rounded-2xl">
-            <CardHeader className="gap-0.5">
-              <CardTitle>Best habit</CardTitle>
-            </CardHeader>
-            <CardContent className="grid gap-1">
-              {bestHabit ? (
-                <p className="text-sm font-medium">{bestHabit.name}</p>
-              ) : (
-                <p className="text-sm text-muted-foreground">
-                  No habit completed yet today.
-                </p>
-              )}
-            </CardContent>
-          </Card>
-        </div>
-      </section>
-
-      <section aria-label="Weekly insights" className="grid gap-3">
-        <h2 className="text-sm font-medium text-muted-foreground">
-          This week
-        </h2>
-        <div className="grid gap-2.5 sm:grid-cols-2">
-          <Card size="sm" className="rounded-2xl">
-            <CardContent className="grid gap-1 py-4">
-              <p className="text-4xl font-medium tabular-nums">
+              <p className="text-2xl font-medium tabular-nums">
                 {insights.averageScore}
               </p>
               <p className="text-xs text-muted-foreground">
-                Average productivity score
+                {insights.mostProductiveDay
+                  ? `Best: ${shortDayLabel(insights.mostProductiveDay.date)} (${insights.mostProductiveDay.score})`
+                  : "No scored days yet"}
               </p>
             </CardContent>
           </Card>
           <Card size="sm" className="rounded-2xl">
-            <CardContent className="grid gap-2 py-4">
-              <div className="flex items-baseline justify-between gap-2">
-                <span className="text-sm font-medium">Best day</span>
-                <span className="font-medium tabular-nums">
-                  {insights.mostProductiveDay
-                    ? `${shortDayLabel(insights.mostProductiveDay.date)} (${insights.mostProductiveDay.score})`
-                    : "—"}
-                </span>
-              </div>
-              <div className="flex items-baseline justify-between gap-2">
-                <span className="text-sm font-medium">Lowest day</span>
-                <span className="font-medium tabular-nums">
-                  {insights.leastProductiveDay
-                    ? `${shortDayLabel(insights.leastProductiveDay.date)} (${insights.leastProductiveDay.score})`
-                    : "—"}
-                </span>
-              </div>
+            <CardContent className="grid gap-1 py-4">
+              <p className="text-2xl font-medium tabular-nums">{activeHabits}</p>
+              <p className="text-xs text-muted-foreground">Active habits</p>
             </CardContent>
           </Card>
-        </div>
-
-        <div className="grid gap-2.5 sm:grid-cols-2">
           <Card size="sm" className="rounded-2xl">
-            <CardHeader className="gap-0.5">
-              <CardTitle>Best habit</CardTitle>
-            </CardHeader>
-            <CardContent className="grid gap-1">
-              {insights.bestPerformingHabit ? (
-                <>
-                  <p className="text-sm font-medium">
-                    {insights.bestPerformingHabit.habit.name}
-                  </p>
-                  <p className="text-xs text-muted-foreground">
-                    {insights.bestPerformingHabit.weeklyCompletions} of{" "}
-                    {insights.bestPerformingHabit.scheduledThisWeek} scheduled
-                    days this week
-                  </p>
-                </>
-              ) : (
-                <p className="text-sm text-muted-foreground">
-                  No habits scheduled this week yet.
-                </p>
-              )}
+            <CardContent className="grid gap-1 py-4">
+              <p className="text-2xl font-medium tabular-nums">{activeTasks}</p>
+              <p className="text-xs text-muted-foreground">Active tasks</p>
             </CardContent>
           </Card>
-
           <Card size="sm" className="rounded-2xl">
-            <CardHeader className="gap-0.5">
-              <CardTitle>Habit consistency</CardTitle>
-            </CardHeader>
-            <CardContent className="grid gap-1">
-              <p className="text-2xl font-medium tabular-nums">
-                {insights.habitConsistency === null
-                  ? "—"
-                  : `${insights.habitConsistency}%`}
-              </p>
-              <p className="text-xs text-muted-foreground">
-                Average share of scheduled habit days completed this week
-              </p>
-            </CardContent>
-          </Card>
-
-          <Card size="sm" className="rounded-2xl">
-            <CardHeader className="gap-0.5">
-              <CardTitle>Average streak</CardTitle>
-            </CardHeader>
-            <CardContent className="grid gap-1">
-              <p className="text-2xl font-medium tabular-nums">
-                {insights.averageHabitStreak}
-              </p>
-              <p className="text-xs text-muted-foreground">
-                Mean current streak across active habits
-              </p>
-            </CardContent>
-          </Card>
-
-          <Card size="sm" className="rounded-2xl">
-            <CardHeader className="gap-0.5">
-              <CardTitle>Best streak</CardTitle>
-            </CardHeader>
-            <CardContent className="grid gap-1">
+            <CardContent className="grid gap-1 py-4">
               <p className="text-2xl font-medium tabular-nums">
                 {insights.bestStreak}
               </p>
               <p className="text-xs text-muted-foreground">
-                Highest current streak across active habits
+                Longest active streak
               </p>
             </CardContent>
           </Card>
         </div>
-
-        <div className="grid gap-2.5 sm:grid-cols-2">
-          <Card size="sm" className="rounded-2xl">
-            <CardHeader className="gap-0.5">
-              <CardTitle>Tasks completed</CardTitle>
-            </CardHeader>
-            <CardContent className="grid gap-1">
-              <p className="text-2xl font-medium tabular-nums">
-                {insights.completedTasks.length}
-              </p>
-              <p className="text-xs text-muted-foreground">
-                {insights.completedRecurringTasks.length} recurring · most
-                completed:{" "}
-                {insights.mostCompletedTaskPriority ?? "none"}
-              </p>
-            </CardContent>
-          </Card>
-
-          <Card size="sm" className="rounded-2xl">
-            <CardHeader className="gap-0.5">
-              <CardTitle>Overdue tasks</CardTitle>
-            </CardHeader>
-            <CardContent className="grid gap-1">
-              <p className="text-2xl font-medium tabular-nums">
-                {insights.overdueTasks.length}
-              </p>
-              <p className="text-xs text-muted-foreground">
-                {insights.overdueTasks.length === 0
-                  ? "Nothing is overdue."
-                  : "Catch up to protect your score."}
-              </p>
-            </CardContent>
-          </Card>
-        </div>
+        <Card size="sm" className="rounded-2xl">
+          <CardContent className="grid gap-2 py-4">
+            <div className="flex items-baseline justify-between gap-2">
+              <span className="text-sm font-medium">Habits</span>
+              <span className="text-lg font-medium tabular-nums">
+                {habit.score} / 50
+              </span>
+            </div>
+            <div className="flex items-baseline justify-between gap-2">
+              <span className="text-sm font-medium">Tasks</span>
+              <span className="text-lg font-medium tabular-nums">
+                {task.score} / 50
+              </span>
+            </div>
+            <p className="text-xs text-muted-foreground">
+              {habit.scheduled.length} scheduled · {habit.completed.length}{" "}
+              completed · {task.completed.length} tasks done
+            </p>
+          </CardContent>
+        </Card>
       </section>
 
-      <section aria-label="Activity" className="grid gap-3">
-        <h2 className="text-sm font-medium text-muted-foreground">Activity</h2>
-        {insights.history.every((day) => day.score === 0) &&
-        insights.habits.length === 0 &&
-        insights.completedTasks.length === 0 ? (
+      {/* Section 2 — Habit analytics */}
+      <section aria-label="Habit analytics" className="grid gap-3">
+        <h2 className="text-sm font-medium text-muted-foreground">
+          Habit analytics
+        </h2>
+        {habits.length === 0 ? (
           <Card className="rounded-2xl border-dashed">
             <CardContent className="grid gap-1 p-6 text-center">
-              <p className="text-sm font-medium">No activity yet</p>
+              <p className="text-sm font-medium">No habits yet</p>
               <p className="text-xs text-muted-foreground">
-                Complete habits and tasks to see your weekly activity here.
+                Create a habit to see completion analytics here.
               </p>
             </CardContent>
           </Card>
         ) : (
           <div className="grid gap-2.5 lg:grid-cols-3">
-            <Card size="sm" className="rounded-2xl lg:col-span-2">
+            <Card size="sm" className="rounded-2xl">
               <CardHeader className="gap-0.5">
-                <CardTitle>7-day score</CardTitle>
+                <CardTitle>Completion distribution</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <DistributionList
+                  rows={[
+                    { key: "high", label: "High (≥80%)", value: analytics.habitDistribution.high, total: habits.length, barClassName: "bg-emerald-500/70" },
+                    { key: "medium", label: "Medium (50–79%)", value: analytics.habitDistribution.medium, total: habits.length, barClassName: "bg-amber-500/70" },
+                    { key: "low", label: "Low (<50%)", value: analytics.habitDistribution.low, total: habits.length, barClassName: "bg-rose-500/70" },
+                    { key: "none", label: "No data yet", value: analytics.habitDistribution.none, total: habits.length, barClassName: "bg-muted" },
+                  ]}
+                />
+              </CardContent>
+            </Card>
+
+            <Card size="sm" className="rounded-2xl">
+              <CardHeader className="gap-0.5">
+                <CardTitle>Top performers</CardTitle>
                 <p className="text-xs text-muted-foreground">
-                  Daily productivity score, oldest to newest.
+                  By completion rate
                 </p>
               </CardHeader>
               <CardContent>
-                <ActivityChart
-                  bars={insights.history.map((day) => ({
-                    date: day.date,
-                    score: day.score,
-                  }))}
+                <RankingList
+                  entries={analytics.topHabits}
+                  formatValue={(entry) =>
+                    entry.completionRate === null
+                      ? "—"
+                      : `${entry.completionRate}%`
+                  }
+                  empty="No habits with a completion rate yet."
                 />
               </CardContent>
             </Card>
@@ -420,32 +248,34 @@ export function ProductivityView() {
             <div className="grid gap-2.5">
               <Card size="sm" className="rounded-2xl">
                 <CardHeader className="gap-0.5">
-                  <CardTitle>Habit activity</CardTitle>
-                </CardHeader>
-                <CardContent className="grid gap-1">
-                  <p className="text-2xl font-medium tabular-nums">
-                    {insights.habits.reduce(
-                      (sum, habit) => sum + habit.weeklyCompletions,
-                      0,
-                    )}
-                  </p>
+                  <CardTitle>Weakest habits</CardTitle>
                   <p className="text-xs text-muted-foreground">
-                    Successful habit completions this week
+                    Lowest completion rate
                   </p>
+                </CardHeader>
+                <CardContent>
+                  <RankingList
+                    entries={analytics.weakestHabits}
+                    formatValue={(entry) =>
+                      entry.completionRate === null
+                        ? "—"
+                        : `${entry.completionRate}%`
+                    }
+                    empty="No habits with a completion rate yet."
+                  />
                 </CardContent>
               </Card>
 
               <Card size="sm" className="rounded-2xl">
                 <CardHeader className="gap-0.5">
-                  <CardTitle>Task completion</CardTitle>
+                  <CardTitle>Streak leaderboard</CardTitle>
                 </CardHeader>
-                <CardContent className="grid gap-1">
-                  <p className="text-2xl font-medium tabular-nums">
-                    {insights.completedTasks.length}
-                  </p>
-                  <p className="text-xs text-muted-foreground">
-                    Tasks completed this week
-                  </p>
+                <CardContent>
+                  <RankingList
+                    entries={analytics.streakLeaderboard}
+                    formatValue={(entry) => `${entry.currentStreak}`}
+                    empty="No active streaks yet."
+                  />
                 </CardContent>
               </Card>
             </div>
@@ -453,37 +283,249 @@ export function ProductivityView() {
         )}
       </section>
 
-      <section aria-label="Weekly trend" className="grid gap-3">
+      {/* Section 3 — Task analytics */}
+      <section aria-label="Task analytics" className="grid gap-3">
         <h2 className="text-sm font-medium text-muted-foreground">
-          Weekly trend
+          Task analytics
         </h2>
-        <p className="text-xs text-muted-foreground">
-          This week compared with the previous week.
-        </p>
         <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
           <Card size="sm" className="rounded-2xl">
-            <CardContent className="py-4">
-              <TrendCard label="Productivity score" trend={insights.scoreTrend} />
+            <CardContent className="grid gap-1 py-4">
+              <p className="text-2xl font-medium tabular-nums">
+                {insights.completedTasks.length}
+              </p>
+              <p className="text-xs text-muted-foreground">
+                Completed this week
+              </p>
             </CardContent>
           </Card>
           <Card size="sm" className="rounded-2xl">
-            <CardContent className="py-4">
-              <TrendCard label="Habits completed" trend={insights.habitsTrend} />
+            <CardContent className="grid gap-1 py-4">
+              <p className="text-2xl font-medium tabular-nums">
+                {insights.overdueTasks.length}
+              </p>
+              <p className="text-xs text-muted-foreground">Overdue</p>
             </CardContent>
           </Card>
           <Card size="sm" className="rounded-2xl">
-            <CardContent className="py-4">
-              <TrendCard label="Tasks completed" trend={insights.tasksTrend} />
+            <CardContent className="grid gap-1 py-4">
+              <p className="text-2xl font-medium tabular-nums">
+                {insights.completedRecurringTasks.length}
+              </p>
+              <p className="text-xs text-muted-foreground">
+                Recurring completed
+              </p>
             </CardContent>
           </Card>
           <Card size="sm" className="rounded-2xl">
-            <CardContent className="py-4">
-              <TrendCard label="Overdue tasks" trend={insights.overdueTrend} />
+            <CardContent className="grid gap-1 py-4">
+              <p className="text-2xl font-medium tabular-nums">
+                {Object.values(analytics.priorityDistribution).reduce(
+                  (sum, count) => sum + count,
+                  0,
+                )}
+              </p>
+              <p className="text-xs text-muted-foreground">Open tasks</p>
+            </CardContent>
+          </Card>
+        </div>
+        <div className="grid gap-2.5 sm:grid-cols-2">
+          <Card size="sm" className="rounded-2xl">
+            <CardHeader className="gap-0.5">
+              <CardTitle>Priority distribution</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <DistributionList
+                rows={[
+                  { key: "high", label: "High", value: analytics.priorityDistribution.high, total: Object.values(analytics.priorityDistribution).reduce((s, c) => s + c, 0), barClassName: "bg-rose-500/70" },
+                  { key: "medium", label: "Medium", value: analytics.priorityDistribution.medium, total: Object.values(analytics.priorityDistribution).reduce((s, c) => s + c, 0), barClassName: "bg-amber-500/70" },
+                  { key: "low", label: "Low", value: analytics.priorityDistribution.low, total: Object.values(analytics.priorityDistribution).reduce((s, c) => s + c, 0), barClassName: "bg-sky-500/70" },
+                ]}
+              />
+            </CardContent>
+          </Card>
+          <Card size="sm" className="rounded-2xl">
+            <CardHeader className="gap-0.5">
+              <CardTitle>Completion by status</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <DistributionList
+                rows={[
+                  { key: "todo", label: "To do", value: analytics.statusDistribution.todo, total: Object.values(analytics.statusDistribution).reduce((s, c) => s + c, 0), barClassName: "bg-muted" },
+                  { key: "inProgress", label: "In progress", value: analytics.statusDistribution.inProgress, total: Object.values(analytics.statusDistribution).reduce((s, c) => s + c, 0), barClassName: "bg-amber-500/70" },
+                  { key: "completed", label: "Completed", value: analytics.statusDistribution.completed, total: Object.values(analytics.statusDistribution).reduce((s, c) => s + c, 0), barClassName: "bg-emerald-500/70" },
+                ]}
+              />
             </CardContent>
           </Card>
         </div>
       </section>
+
+      {/* Section 4 — Activity */}
+      <section aria-label="Activity" className="grid gap-3">
+        <h2 className="text-sm font-medium text-muted-foreground">Activity</h2>
+        {!analytics.hasHistoricalData ? (
+          <Card className="rounded-2xl border-dashed">
+            <CardContent className="grid gap-1 p-6 text-center">
+              <p className="text-sm font-medium">No activity yet</p>
+              <p className="text-xs text-muted-foreground">
+                Complete habits and tasks to see your activity heatmap and
+                weekly chart here.
+              </p>
+            </CardContent>
+          </Card>
+        ) : (
+          <div className="grid gap-2.5 lg:grid-cols-2">
+            <Card size="sm" className="rounded-2xl">
+              <CardHeader className="gap-0.5">
+                <CardTitle>Activity heatmap</CardTitle>
+                <p className="text-xs text-muted-foreground">
+                  Habit and task completions over the last 12 weeks.
+                </p>
+              </CardHeader>
+              <CardContent>
+                <Heatmap heatmap={analytics.heatmap} max={analytics.heatmapMax} />
+              </CardContent>
+            </Card>
+
+            <div className="grid gap-2.5">
+              <Card size="sm" className="rounded-2xl">
+                <CardHeader className="gap-0.5">
+                  <CardTitle>7-day score</CardTitle>
+                  <p className="text-xs text-muted-foreground">
+                    Daily productivity score, oldest to newest.
+                  </p>
+                </CardHeader>
+                <CardContent>
+                  <ActivityChart
+                    bars={insights.history.map((day) => ({
+                      date: day.date,
+                      score: day.score,
+                    }))}
+                  />
+                </CardContent>
+              </Card>
+              <div className="grid gap-2.5 sm:grid-cols-2">
+                <Card size="sm" className="rounded-2xl">
+                  <CardContent className="grid gap-1 py-4">
+                    <p className="text-2xl font-medium tabular-nums">
+                      {insights.habits.reduce(
+                        (sum, habitInsight) =>
+                          sum + habitInsight.weeklyCompletions,
+                        0,
+                      )}
+                    </p>
+                    <p className="text-xs text-muted-foreground">
+                      Habit completions this week
+                    </p>
+                  </CardContent>
+                </Card>
+                <Card size="sm" className="rounded-2xl">
+                  <CardContent className="grid gap-1 py-4">
+                    <p className="text-2xl font-medium tabular-nums">
+                      {insights.completedTasks.length}
+                    </p>
+                    <p className="text-xs text-muted-foreground">
+                      Tasks completed this week
+                    </p>
+                  </CardContent>
+                </Card>
+              </div>
+            </div>
+          </div>
+        )}
+      </section>
+
+      {/* Section 5 — Trend analysis */}
+      <section aria-label="Trend analysis" className="grid gap-3">
+        <h2 className="text-sm font-medium text-muted-foreground">
+          Trend analysis
+        </h2>
+        <p className="text-xs text-muted-foreground">
+          This week vs last week, and this month vs last month.
+        </p>
+        <div className="grid gap-2.5 sm:grid-cols-2">
+          <Card size="sm" className="rounded-2xl">
+            <CardContent className="py-4">
+              <TrendComparison
+                label="Productivity score"
+                weekly={analytics.weeklyTrends.score}
+                monthly={analytics.monthlyTrends.score}
+              />
+            </CardContent>
+          </Card>
+          <Card size="sm" className="rounded-2xl">
+            <CardContent className="py-4">
+              <TrendComparison
+                label="Habits completed"
+                weekly={analytics.weeklyTrends.habitsCompleted}
+                monthly={analytics.monthlyTrends.habitsCompleted}
+              />
+            </CardContent>
+          </Card>
+          <Card size="sm" className="rounded-2xl">
+            <CardContent className="py-4">
+              <TrendComparison
+                label="Tasks completed"
+                weekly={analytics.weeklyTrends.tasksCompleted}
+                monthly={analytics.monthlyTrends.tasksCompleted}
+              />
+            </CardContent>
+          </Card>
+          <Card size="sm" className="rounded-2xl">
+            <CardContent className="py-4">
+              <TrendComparison
+                label="Overdue tasks"
+                weekly={analytics.weeklyTrends.overdue}
+                monthly={analytics.monthlyTrends.overdue}
+              />
+            </CardContent>
+          </Card>
+        </div>
+      </section>
+
+      {/* Section 6 — Insights */}
+      <section aria-label="Insights" className="grid gap-3">
+        <h2 className="text-sm font-medium text-muted-foreground">Insights</h2>
+        <Card size="sm" className="rounded-2xl">
+          <CardContent className="py-4">
+            <InsightList insights={analytics.insights} />
+          </CardContent>
+        </Card>
+      </section>
     </div>
+  );
+}
+
+/** A compact direction chip for a period trend. */
+function TrendChip({ trend }: { trend: PeriodTrend }) {
+  const direction = trend.direction;
+  const improving = direction === "improving";
+  const declining = direction === "declining";
+  return (
+    <span
+      className={cn(
+        "flex items-center gap-1 text-xs font-medium",
+        improving
+          ? "text-emerald-600 dark:text-emerald-400"
+          : declining
+            ? "text-destructive"
+            : "text-muted-foreground",
+      )}
+    >
+      {improving ? (
+        <ArrowUpRight className="size-3.5" />
+      ) : declining ? (
+        <ArrowDownRight className="size-3.5" />
+      ) : (
+        <Minus className="size-3.5" />
+      )}
+      {direction === "improving"
+        ? "Improving"
+        : direction === "declining"
+          ? "Declining"
+          : "Stable"}
+    </span>
   );
 }
 
