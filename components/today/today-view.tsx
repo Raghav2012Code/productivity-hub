@@ -5,12 +5,13 @@ import Link from "next/link";
 import { toast } from "sonner";
 import type { Task } from "@/types";
 import { todayLocalDate } from "@/lib/dates";
-import { getAllTasks } from "@/lib/db";
+import { getAllTasks, saveTask } from "@/lib/db";
 import {
   archiveTask,
   completeTask,
   getTodaysTasks,
   reopenTask,
+  resetRecurringTaskIfNeeded,
 } from "@/lib/tasks";
 import { TaskCard } from "@/components/tasks/task-card";
 import { Button } from "@/components/ui/button";
@@ -28,9 +29,17 @@ export function TodayView() {
   useEffect(() => {
     let cancelled = false;
     getAllTasks()
-      .then((loaded) => {
+      .then(async (loaded) => {
+        const normalized = loaded.map((task) =>
+          resetRecurringTaskIfNeeded(task, today),
+        );
+        await Promise.all(
+          normalized.map((task, index) =>
+            task === loaded[index] ? undefined : saveTask(task),
+          ),
+        );
         if (cancelled) return;
-        setTasks(loaded);
+        setTasks(normalized);
         setState("ready");
       })
       .catch(() => {
@@ -39,7 +48,7 @@ export function TodayView() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [today]);
 
   async function handleComplete(task: Task) {
     setPendingId(task.id);

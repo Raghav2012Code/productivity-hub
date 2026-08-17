@@ -1,5 +1,5 @@
 import type { Habit, Task } from "@/types";
-import { addDays, getWeekStart, isValidLocalDate, todayLocalDate } from "./dates";
+import { addDays, isValidLocalDate, todayLocalDate } from "./dates";
 import { isHabitRelevantOnDate } from "./schedule";
 import type { HabitStatistics } from "./statistics";
 import { getHabitStatistics } from "./statistics";
@@ -16,9 +16,9 @@ export type PriorityLabel = "High" | "Medium" | "Low";
 /** A single habit's weekly insight. */
 export interface HabitInsight {
   habit: Habit;
-  /** Successful completions in the Monday–Sunday week containing the window end. */
+  /** Successful completions in the inclusive rolling 7-day window ending on the date. */
   weeklyCompletions: number;
-  /** Scheduled days in that same week (relevant only — includes today). */
+  /** Scheduled days in the same rolling window (relevant only — includes today). */
   scheduledThisWeek: number;
   /** Lifetime completion rate (0–100), `null` when nothing resolved yet. */
   completionRate: number | null;
@@ -191,15 +191,15 @@ export function getMostCompletedTaskPriority(
 function habitInsight(
   habit: Habit,
   window: readonly string[],
-  weekStart: string,
   today: string,
   statsByHabit?: ReadonlyMap<string, HabitStatistics>,
 ): HabitInsight {
   const stats = statsByHabit?.get(habit.id) ?? getHabitStatistics(habit, today);
+  const windowSet = new Set(window);
   const weeklyCompletions = habit.completions.reduce(
     (count, completion) =>
       isValidLocalDate(completion.date) &&
-      getWeekStart(completion.date) === weekStart &&
+      windowSet.has(completion.date) &&
       isHabitSuccessfulOnDate(habit, completion.date)
         ? count + 1
         : count,
@@ -229,10 +229,9 @@ function weeklyHabitInsights(
   statsByHabit?: ReadonlyMap<string, HabitStatistics>,
 ): HabitInsight[] {
   const window = getWeeklyWindow(date);
-  const weekStart = getWeekStart(date);
   const active = habits.filter((habit) => habit.status === "active");
   return active
-    .map((habit) => habitInsight(habit, window, weekStart, date, statsByHabit))
+    .map((habit) => habitInsight(habit, window, date, statsByHabit))
     .sort(
       (a, b) =>
         b.consistency - a.consistency ||

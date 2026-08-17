@@ -1681,6 +1681,35 @@ async function main() {
   const monthlyReset = resetRecurringTaskIfNeeded(monthlyCompleted, "2026-09-14");
   assert.equal(monthlyReset.status, "todo", "monthly tasks reset the next month");
 
+  // Today load rollover: reset and persist one recurring source record
+  await clearTasks();
+  const persistedDaily = makeTask({
+    id: "t-persisted-daily",
+    recurrence: { kind: "daily" },
+    status: "completed",
+    completedAt: "2026-08-13T09:00:00.000Z",
+    dueDate: "2026-08-13",
+  });
+  await saveTask(persistedDaily);
+  const loadedDaily = await getAllTasks();
+  const normalizedDaily = loadedDaily.map((task) =>
+    resetRecurringTaskIfNeeded(task, "2026-08-14"),
+  );
+  await Promise.all(
+    normalizedDaily.map((task, index) =>
+      task === loadedDaily[index] ? undefined : saveTask(task),
+    ),
+  );
+  const persistedDailyReloaded = await getAllTasks();
+  assert.equal(persistedDailyReloaded.length, 1, "recurring rollover keeps one source record");
+  assert.equal(persistedDailyReloaded[0].id, persistedDaily.id, "recurring rollover keeps the task id");
+  assert.equal(persistedDailyReloaded[0].status, "todo", "expired recurring task is reopened");
+  assert.equal(persistedDailyReloaded[0].completedAt, undefined, "reopened recurring task clears completion");
+  assert.equal(persistedDailyReloaded[0].dueDate, "2026-08-14", "reopened daily task advances its due date");
+  const normalizedToday = getTodaysTasks(persistedDailyReloaded, "2026-08-14");
+  assert.equal(normalizedToday.dueToday.length, 1, "reopened task appears due today");
+  assert.equal(normalizedToday.completedToday.length, 0, "reopened task is not completed today");
+
   // getTodaysTasks: overdue/dueToday/availableRecurring/completedToday — single-record, sorted
   await clearTasks();
   {
@@ -2178,20 +2207,40 @@ async function main() {
     "the due-done task is the completed task",
   );
 
-  // Cross-week boundary: a completion in the prior week is not counted this week
+  // Rolling-window boundaries: both endpoints count, outside/future dates do not
   const insBoundaryHabit = makeHabit({
     id: "ins-boundary",
     name: "Boundary",
     createdAt: "2026-08-01T08:00:00.000Z",
     frequency: { kind: "everyDay" },
     target: { kind: "binary" },
-    completions: [completion("2026-08-02"), completion("2026-08-13")],
+    completions: [
+      completion("2026-08-02"),
+      completion("2026-08-07"),
+      completion("2026-08-08"),
+      completion("2026-08-13"),
+      completion("2026-08-14"),
+    ],
   });
   const boundaryInsights = getWeeklyInsights([insBoundaryHabit], [], "2026-08-14");
   assert.equal(
     boundaryInsights.habits[0].weeklyCompletions,
+    3,
+    "rolling window includes 08-08, 08-13, and 08-14 but excludes 08-07 and 08-02",
+  );
+  const futureBoundaryHabit = makeHabit({
+    id: "ins-future-boundary",
+    name: "Future boundary",
+    createdAt: "2026-08-01T08:00:00.000Z",
+    frequency: { kind: "everyDay" },
+    target: { kind: "binary" },
+    completions: [completion("2026-08-10"), completion("2026-08-12")],
+  });
+  const futureBoundaryInsights = getWeeklyInsights([futureBoundaryHabit], [], "2026-08-10");
+  assert.equal(
+    futureBoundaryInsights.habits[0].weeklyCompletions,
     1,
-    "only in-window completions count (prior-week 08-02 excluded)",
+    "future same-week completions are excluded from the rolling window",
   );
 
   // Recurring tasks: a completed recurring task counts as completed + recurring
@@ -2486,6 +2535,7 @@ async function main() {
   assert.deepEqual(priorityDist, { high: 1, medium: 2, low: 2 }, "archived tasks are excluded from priority distribution");
   const statusDist = getTaskStatusDistribution(anTasks);
   assert.deepEqual(statusDist, { todo: 2, inProgress: 1, completed: 2, archived: 0 }, "archived tasks are excluded from status distribution");
+  assert.equal(statusDist.todo + statusDist.inProgress, 3, "open tasks exclude completed and archived tasks");
   assert.equal(countTasksCompletedInWindow(anTasks, "2026-08-16", 7), 2, "two tasks completed in the window");
   assert.equal(countTasksOverdue(anTasks, "2026-08-16"), 1, "one overdue task");
   assert.equal(countRecurringTasksCompletedInWindow(anTasks, "2026-08-16", 7), 1, "one recurring completion in the window");

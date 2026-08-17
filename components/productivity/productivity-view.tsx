@@ -346,10 +346,8 @@ export function ProductivityView() {
           <Card size="sm" className="rounded-2xl">
             <CardContent className="grid gap-1 py-4">
               <p className="text-2xl font-medium tabular-nums">
-                {Object.values(analytics.priorityDistribution).reduce(
-                  (sum, count) => sum + count,
-                  0,
-                )}
+                {analytics.statusDistribution.todo +
+                  analytics.statusDistribution.inProgress}
               </p>
               <p className="text-xs text-muted-foreground">Open tasks</p>
             </CardContent>
