@@ -26,7 +26,7 @@ export const NAV_ITEMS: NavItem[] = [
   { href: "/tasks", label: "Tasks", icon: ListTodo, mobile: false },
   { href: "/focus", label: "Focus", icon: Timer, mobile: false },
   { href: "/calendar", label: "Calendar", icon: CalendarDays, mobile: true },
-  { href: "/statistics", label: "Statistics", icon: TrendingUp, mobile: true },
+  { href: "/statistics", label: "Statistics", icon: TrendingUp, mobile: false },
   { href: "/productivity", label: "Productivity", icon: Gauge, mobile: false },
   { href: "/settings", label: "Settings", icon: Settings, mobile: false },
 ]

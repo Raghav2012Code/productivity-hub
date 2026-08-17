@@ -16,16 +16,19 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Plus } from "lucide-react";
+import { DataError, DataLoading } from "@/components/layout/data-state";
 
-type TasksLoadState = "loading" | "ready";
+type TasksLoadState = "loading" | "ready" | "error";
 
 function useAllTasksView(): {
   tasks: Task[];
   state: TasksLoadState;
   setTasks: (tasks: Task[] | ((current: Task[]) => Task[])) => void;
+  retry: () => void;
 } {
   const [tasks, setTasksRaw] = useState<Task[]>([]);
   const [state, setState] = useState<TasksLoadState>("loading");
+  const [attempt, setAttempt] = useState(0);
 
   const setTasks: typeof setTasksRaw = (value) => {
     if (typeof value === "function") {
@@ -44,14 +47,14 @@ function useAllTasksView(): {
         setState("ready");
       })
       .catch(() => {
-        if (!cancelled) setState("ready");
+        if (!cancelled) setState("error");
       });
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [attempt]);
 
-  return { tasks, state, setTasks };
+  return { tasks, state, setTasks, retry: () => setAttempt((value) => value + 1) };
 }
 
 function compareTasksForList(a: Task, b: Task): number {
@@ -70,7 +73,7 @@ function compareTasksForList(a: Task, b: Task): number {
 }
 
 export function TasksListView() {
-  const { tasks, state, setTasks } = useAllTasksView();
+  const { tasks, state, setTasks, retry } = useAllTasksView();
   const [createOpen, setCreateOpen] = useState(false);
   const [editingTask, setEditingTask] = useState<Task | null>(null);
   const [pendingId, setPendingId] = useState<string | null>(null);
@@ -97,6 +100,10 @@ export function TasksListView() {
       toast.success("Task completed", {
         description: `“${task.title}” is done.`,
       });
+    } catch {
+      toast.error("Could not complete task", {
+        description: "Your change was not saved. Try again.",
+      });
     } finally {
       setPendingId(null);
     }
@@ -109,6 +116,10 @@ export function TasksListView() {
       setTasks((prev) => prev.map((t) => (t.id === task.id ? updated : t)));
       toast.success("Task reopened", {
         description: `“${task.title}” is back on your list.`,
+      });
+    } catch {
+      toast.error("Could not reopen task", {
+        description: "Your change was not saved. Try again.",
       });
     } finally {
       setPendingId(null);
@@ -123,6 +134,10 @@ export function TasksListView() {
       toast.success("Task archived", {
         description: `“${task.title}” was archived.`,
       });
+    } catch {
+      toast.error("Could not archive task", {
+        description: "Your change was not saved. Try again.",
+      });
     } finally {
       setPendingId(null);
     }
@@ -136,13 +151,21 @@ export function TasksListView() {
       toast.success("Task deleted", {
         description: `“${task.title}” was removed.`,
       });
+    } catch {
+      toast.error("Could not delete task", {
+        description: "Your change was not saved. Try again.",
+      });
     } finally {
       setPendingId(null);
     }
   }
 
   if (state === "loading") {
-    return <p className="text-sm text-muted-foreground">Loading tasks…</p>;
+    return <DataLoading label="Loading tasks" />;
+  }
+
+  if (state === "error") {
+    return <DataError onRetry={retry} />;
   }
 
   return (

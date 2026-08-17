@@ -5,16 +5,21 @@ import { Plus } from "lucide-react"
 import { useAllHabits } from "@/hooks/use-all-habits"
 import { HabitCard } from "./habit-card"
 import { Button } from "@/components/ui/button"
+import { DataError, DataLoading } from "@/components/layout/data-state"
 
 /**
  * Client view for the habits section: loads every habit once and groups them
  * into active and archived lists, each with its own empty state.
  */
 export function HabitsListView() {
-  const { habits, state } = useAllHabits()
+  const { habits, state, retry } = useAllHabits()
 
   if (state === "loading") {
-    return <p className="text-sm text-muted-foreground">Loading habits…</p>
+    return <DataLoading label="Loading habits" />
+  }
+
+  if (state === "error") {
+    return <DataError onRetry={retry} />
   }
 
   const active = habits.filter((habit) => habit.status === "active")

@@ -8,17 +8,22 @@ import { todayLocalDate } from "@/lib/dates"
 import { HabitCard } from "@/components/habits/habit-card"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
+import { DataError, DataLoading } from "@/components/layout/data-state"
 
 /**
  * The main dashboard. Loads every habit once and derives the overview counts
  * and today's relevant habits in render — no extra IndexedDB reads.
  */
 export function DashboardView() {
-  const { habits, state } = useAllHabits()
+  const { habits, state, retry } = useAllHabits()
   const today = todayLocalDate()
 
   if (state === "loading") {
-    return <p className="text-sm text-muted-foreground">Loading…</p>
+    return <DataLoading label="Loading dashboard" />
+  }
+
+  if (state === "error") {
+    return <DataError onRetry={retry} />
   }
 
   const total = habits.length

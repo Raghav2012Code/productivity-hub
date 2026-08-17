@@ -4,7 +4,7 @@ import { useEffect, useState } from "react"
 import type { Habit } from "@/types"
 import { getHabit } from "@/lib/db"
 
-export type HabitLoadState = "loading" | "ready" | "missing"
+export type HabitLoadState = "loading" | "ready" | "missing" | "error"
 
 /**
  * Loads a single habit from the local store and tracks whether the load has
@@ -18,9 +18,11 @@ export function useHabit(
   habit: Habit | undefined
   state: HabitLoadState
   setHabit: (habit: Habit | undefined) => void
+  retry: () => void
 } {
   const [habit, setHabit] = useState<Habit>()
   const [state, setState] = useState<HabitLoadState>("loading")
+  const [attempt, setAttempt] = useState(0)
 
   useEffect(() => {
     let cancelled = false
@@ -35,12 +37,12 @@ export function useHabit(
         }
       })
       .catch(() => {
-        if (!cancelled) setState("missing")
+        if (!cancelled) setState("error")
       })
     return () => {
       cancelled = true
     }
-  }, [id])
+  }, [id, attempt])
 
-  return { habit, state, setHabit }
+  return { habit, state, setHabit, retry: () => setAttempt((value) => value + 1) }
 }
