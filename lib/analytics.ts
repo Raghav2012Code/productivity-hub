@@ -1,11 +1,18 @@
 import type { Habit, Task } from "@/types";
-import { addDays, getLocalWeekday, getWeekStart, isValidLocalDate, todayLocalDate } from "./dates";
+import {
+  addDays,
+  getLocalWeekday,
+  getWeekStart,
+  isValidLocalDate,
+  localDateKeyFromTimestamp,
+  todayLocalDate,
+} from "./dates";
 import type { HabitStatistics } from "./statistics";
 import { getHabitStatistics } from "./statistics";
 import { isHabitSuccessfulOnDate } from "./streaks";
 import {
   isRecurringTask,
-  isTaskOverdue,
+  isTaskOutstandingOverdue,
 } from "./tasks";
 import { getDailyProductivityScore } from "./productivity";
 
@@ -83,7 +90,7 @@ export function buildActivityHeatmap(
   for (const task of tasks) {
     if (task.status === "archived") continue;
     if (task.status !== "completed" || !task.completedAt) continue;
-    const completedDate = task.completedAt.slice(0, 10);
+    const completedDate = localDateKeyFromTimestamp(task.completedAt);
     if (!isValidLocalDate(completedDate)) continue;
     if (completedDate < startWeek || completedDate > endDate) continue;
     taskCountByDate.set(
@@ -251,14 +258,14 @@ export function countTasksCompletedInWindow(
     (task) =>
       task.status !== "archived" &&
       task.completedAt !== undefined &&
-      task.completedAt.slice(0, 10) >= start &&
-      task.completedAt.slice(0, 10) <= end,
+      localDateKeyFromTimestamp(task.completedAt) >= start &&
+      localDateKeyFromTimestamp(task.completedAt) <= end,
   ).length;
 }
 
 /** Non-archived tasks overdue as of `date`. */
 export function countTasksOverdue(tasks: readonly Task[], date: string): number {
-  return tasks.filter((task) => task.status !== "archived" && isTaskOverdue(task, date)).length;
+  return tasks.filter((task) => isTaskOutstandingOverdue(task, date)).length;
 }
 
 /** Counts of non-archived tasks by priority. */
@@ -298,8 +305,8 @@ export function countRecurringTasksCompletedInWindow(
       task.status !== "archived" &&
       isRecurringTask(task) &&
       task.completedAt !== undefined &&
-      task.completedAt.slice(0, 10) >= start &&
-      task.completedAt.slice(0, 10) <= end,
+      localDateKeyFromTimestamp(task.completedAt) >= start &&
+      localDateKeyFromTimestamp(task.completedAt) <= end,
   ).length;
 }
 
@@ -362,7 +369,7 @@ function tasksCompletedInMonth(tasks: readonly Task[], monthKey: string): number
     (task) =>
       task.status !== "archived" &&
       task.completedAt !== undefined &&
-      task.completedAt.slice(0, 7) === monthKey,
+      localDateKeyFromTimestamp(task.completedAt).slice(0, 7) === monthKey,
   ).length;
 }
 
@@ -382,9 +389,8 @@ function habitsCompletedInMonth(habits: readonly Habit[], monthKey: string): num
   return count;
 }
 
-function tasksOverdueAtEndOfMonth(tasks: readonly Task[], monthKey: string): number {
-  const endDate = getMonthEndDate(monthKey);
-  return countTasksOverdue(tasks, endDate);
+function tasksOverdueAtEndOfMonth(tasks: readonly Task[], monthKey: string, endDate?: string): number {
+  return countTasksOverdue(tasks, endDate ?? getMonthEndDate(monthKey));
 }
 
 /** Weekly trend for a metric, current 7-day window vs the previous 7-day window. */
@@ -421,8 +427,8 @@ export function getMonthlyMetricTrend(
   const monthKey = date.slice(0, 7);
   const previousMonthKey = getPreviousMonthKey(monthKey);
 
-  const current = monthMetricValue(habits, tasks, metric, monthKey, scoreCache, statsCache);
-  const previous = monthMetricValue(habits, tasks, metric, previousMonthKey, scoreCache, statsCache);
+  const current = monthMetricValue(habits, tasks, metric, monthKey, date, scoreCache, statsCache);
+  const previous = monthMetricValue(habits, tasks, metric, previousMonthKey, date, scoreCache, statsCache);
 
   if (metric === "overdue") {
     return { current, previous, direction: compareValuesLowerIsBetter(current, previous) };
@@ -501,8 +507,8 @@ function metricValue(
       (task) =>
         task.status !== "archived" &&
         task.completedAt !== undefined &&
-        task.completedAt.slice(0, 10) >= start &&
-        task.completedAt.slice(0, 10) <= end,
+        localDateKeyFromTimestamp(task.completedAt) >= start &&
+        localDateKeyFromTimestamp(task.completedAt) <= end,
     ).length;
   }
   return countTasksOverdue(tasks, end);
@@ -513,12 +519,15 @@ function monthMetricValue(
   tasks: readonly Task[],
   metric: "score" | "habitsCompleted" | "tasksCompleted" | "overdue",
   monthKey: string,
+  asOf: string,
   scoreCache?: Map<string, number>,
   statsCache?: Map<string, HabitStatistics>,
 ): number {
+  // For the in-progress month, stop at today: future days have no data yet.
+  const monthEnd = monthKey === asOf.slice(0, 7) ? asOf : getMonthEndDate(monthKey);
   if (metric === "score") {
     const start = getMonthStartDate(monthKey);
-    const end = getMonthEndDate(monthKey);
+    const end = monthEnd;
     const days = [];
     for (let d = start; ; d = addDays(d, 1)) {
       let score = scoreCache?.get(d);
@@ -534,7 +543,7 @@ function monthMetricValue(
   }
   if (metric === "habitsCompleted") return habitsCompletedInMonth(habits, monthKey);
   if (metric === "tasksCompleted") return tasksCompletedInMonth(tasks, monthKey);
-  return tasksOverdueAtEndOfMonth(tasks, monthKey);
+  return tasksOverdueAtEndOfMonth(tasks, monthKey, monthEnd);
 }
 
 // ---------------------------------------------------------------------------

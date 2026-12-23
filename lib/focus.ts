@@ -10,7 +10,7 @@
  */
 
 import type { FocusPeriod, FocusSession, FocusSessionMode } from "@/types";
-import { format, startOfWeek } from "date-fns";
+import { addDays, format, parseISO, startOfWeek } from "date-fns";
 
 /** Filtering bounds for a period: inclusive start ms, exclusive end ms. */
 export interface FocusPeriodRange {
@@ -81,21 +81,22 @@ export function getFocusPeriodRange(
   now = Date.now(),
 ): FocusPeriodRange {
   const todayKey = toLocalDateKey(now);
-  const todayStart = new Date(`${todayKey}T00:00:00`).getTime();
+  const todayStartDate = parseISO(todayKey);
 
+  // Add local calendar days instead of a fixed 24h step: DST days are 23h/25h.
   if (period === "today") {
-    return { startMs: todayStart, endMs: todayStart + 86_400_000 };
+    return { startMs: todayStartDate.getTime(), endMs: addDays(todayStartDate, 1).getTime() };
   }
 
   if (period === "week") {
     const weekStartKey = getLocalWeekStart(now);
-    const weekStart = new Date(`${weekStartKey}T00:00:00`).getTime();
-    return { startMs: weekStart, endMs: weekStart + 7 * 86_400_000 };
+    const weekStartDate = parseISO(weekStartKey);
+    return { startMs: weekStartDate.getTime(), endMs: addDays(weekStartDate, 7).getTime() };
   }
 
   if (period === "month") {
     const monthKey = todayKey.slice(0, 7);
-    const monthStart = new Date(`${monthKey}-01T00:00:00`).getTime();
+    const monthStart = parseISO(`${monthKey}-01`).getTime();
     const [year, month] = monthKey.split("-").map(Number);
     const nextMonth = new Date(year, month, 1).getTime();
     return { startMs: monthStart, endMs: nextMonth };

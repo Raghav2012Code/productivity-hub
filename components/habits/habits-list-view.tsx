@@ -6,13 +6,16 @@ import { useAllHabits } from "@/hooks/use-all-habits"
 import { HabitCard } from "./habit-card"
 import { Button } from "@/components/ui/button"
 import { DataError, DataLoading } from "@/components/layout/data-state"
+import type { Habit } from "@/types"
 
 /**
  * Client view for the habits section: loads every habit once and groups them
  * into active and archived lists, each with its own empty state.
  */
 export function HabitsListView() {
-  const { habits, state, retry } = useAllHabits()
+  const { habits, state, retry, setHabits } = useAllHabits()
+  const applyHabitUpdate = (updated: Habit) =>
+    setHabits((current) => current.map((habit) => (habit.id === updated.id ? updated : habit)))
 
   if (state === "loading") {
     return <DataLoading label="Loading habits" />
@@ -51,7 +54,7 @@ export function HabitsListView() {
         ) : (
           <div className="grid gap-2.5">
             {active.map((habit) => (
-              <HabitCard key={habit.id} habit={habit} />
+              <HabitCard key={habit.id} habit={habit} onUpdated={applyHabitUpdate} />
             ))}
           </div>
         )}
@@ -64,7 +67,7 @@ export function HabitsListView() {
           </h2>
           <div className="grid gap-2.5">
             {archived.map((habit) => (
-              <HabitCard key={habit.id} habit={habit} />
+              <HabitCard key={habit.id} habit={habit} onUpdated={applyHabitUpdate} />
             ))}
           </div>
         </section>

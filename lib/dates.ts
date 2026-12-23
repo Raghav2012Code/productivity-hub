@@ -140,3 +140,13 @@ export function formatLocalMonth(date: string): string {
   const probe = parseLocalDate(date);
   return `${FULL_MONTH_NAMES[probe.getMonth()]} ${probe.getFullYear()}`;
 }
+
+/**
+ * Local `YYYY-MM-DD` day of a stored ISO timestamp (e.g. a task's `completedAt`).
+ * Slicing the ISO string would yield the UTC day, which lands on the wrong local
+ * day near midnight; this converts to the local calendar first.
+ */
+export function localDateKeyFromTimestamp(value: string): string {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? value.slice(0, 10) : formatLocalDateKey(date);
+}

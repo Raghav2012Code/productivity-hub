@@ -4,6 +4,7 @@ import Link from "next/link"
 import { Plus } from "lucide-react"
 import { useAllHabits } from "@/hooks/use-all-habits"
 import { getHabitsRelevantOnDate } from "@/lib/schedule"
+import type { Habit } from "@/types"
 import { todayLocalDate } from "@/lib/dates"
 import { HabitCard } from "@/components/habits/habit-card"
 import { Button } from "@/components/ui/button"
@@ -15,8 +16,10 @@ import { DataError, DataLoading } from "@/components/layout/data-state"
  * and today's relevant habits in render — no extra IndexedDB reads.
  */
 export function DashboardView() {
-  const { habits, state, retry } = useAllHabits()
+  const { habits, state, retry, setHabits } = useAllHabits()
   const today = todayLocalDate()
+  const applyHabitUpdate = (updated: Habit) =>
+    setHabits((current) => current.map((habit) => (habit.id === updated.id ? updated : habit)))
 
   if (state === "loading") {
     return <DataLoading label="Loading dashboard" />
@@ -93,7 +96,7 @@ export function DashboardView() {
         ) : (
           <div className="grid gap-2.5">
             {todaysHabits.map((habit) => (
-              <HabitCard key={habit.id} habit={habit} date={today} />
+              <HabitCard key={habit.id} habit={habit} date={today} onUpdated={applyHabitUpdate} />
             ))}
           </div>
         )}

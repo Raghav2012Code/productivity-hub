@@ -226,7 +226,7 @@ export function CalendarView() {
 
               <DaySection title="Tasks due" empty="No tasks due on this day.">
                 {selectedCell.dueTasks.map((task) => (
-                  <TaskRow key={task.id} task={task} />
+                  <TaskRow key={task.id} task={task} date={selectedCell.date} />
                 ))}
               </DaySection>
 
@@ -235,7 +235,7 @@ export function CalendarView() {
                 empty="No tasks completed on this day."
               >
                 {selectedCell.completedTasks.map((task) => (
-                  <TaskRow key={task.id} task={task} />
+                  <TaskRow key={task.id} task={task} date={selectedCell.date} />
                 ))}
               </DaySection>
             </CardContent>
@@ -282,8 +282,8 @@ function HabitRow({ habit, date }: { habit: Habit; date: string }) {
   )
 }
 
-function TaskRow({ task }: { task: Task }) {
-  const due = isTaskDueToday(task, task.dueDate ?? "")
+function TaskRow({ task, date }: { task: Task; date: string }) {
+  const due = isTaskDueToday(task, date)
   return (
     <div className="flex items-center gap-2 text-sm">
       <span className="text-muted-foreground">{due ? "○" : "·"} {task.title}</span>

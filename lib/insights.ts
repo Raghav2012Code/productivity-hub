@@ -1,12 +1,12 @@
 import type { Habit, Task } from "@/types";
-import { addDays, isValidLocalDate, todayLocalDate } from "./dates";
+import { addDays, isValidLocalDate, localDateKeyFromTimestamp, todayLocalDate } from "./dates";
 import { isHabitRelevantOnDate } from "./schedule";
 import type { HabitStatistics } from "./statistics";
 import { getHabitStatistics } from "./statistics";
 import { isHabitSuccessfulOnDate } from "./streaks";
 import {
   isRecurringTask,
-  isTaskOverdue,
+  isTaskOutstandingOverdue,
 } from "./tasks";
 import { getWeeklyProductivityHistory } from "./productivity";
 
@@ -266,7 +266,7 @@ function isTaskCompletedInWindow(task: Task, date: string): boolean {
   if (task.status !== "completed" || !task.completedAt) {
     return false;
   }
-  const completedDate = task.completedAt.slice(0, 10);
+  const completedDate = localDateKeyFromTimestamp(task.completedAt);
   return completedDate >= addDays(date, -6) && completedDate <= date;
 }
 
@@ -349,8 +349,8 @@ function tasksCompletedInWindow(
     (task) =>
       task.status !== "archived" &&
       task.completedAt !== undefined &&
-      task.completedAt.slice(0, 10) >= windowStart &&
-      task.completedAt.slice(0, 10) <= end,
+      localDateKeyFromTimestamp(task.completedAt) >= windowStart &&
+      localDateKeyFromTimestamp(task.completedAt) <= end,
   ).length;
 }
 
@@ -361,7 +361,7 @@ function tasksOverdueAt(
   end: string,
 ): number {
   return tasks.filter(
-    (task) => task.status !== "archived" && isTaskOverdue(task, end),
+    (task) => isTaskOutstandingOverdue(task, end),
   ).length;
 }
 
@@ -461,7 +461,7 @@ export function getWeeklyInsights(
       : getMostCompletedTaskPriority(tasks, date);
 
   const overdueTasks = tasks.filter(
-    (task) => task.status !== "archived" && isTaskOverdue(task, date),
+    (task) => isTaskOutstandingOverdue(task, date),
   );
 
   return {

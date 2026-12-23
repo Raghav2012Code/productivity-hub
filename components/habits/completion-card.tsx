@@ -26,6 +26,8 @@ interface HabitCompletionCardProps {
   /** Local `YYYY-MM-DD` date; defaults to today. */
   date?: string
   className?: string
+  /** Called with the updated habit after every successful mutation. */
+  onUpdated?: (habit: Habit) => void
 }
 
 /**
@@ -41,6 +43,7 @@ export function HabitCompletionCard({
   habit,
   date = todayLocalDate(),
   className,
+  onUpdated,
 }: HabitCompletionCardProps) {
   const [completion, setCompletion] = useState<HabitCompletion>()
   const [value, setValue] = useState("")
@@ -85,6 +88,7 @@ export function HabitCompletionCard({
   function applyUpdated(updated: Habit) {
     setCompletion(updated.completions.find((entry) => entry.date === date))
     setError(undefined)
+    onUpdated?.(updated)
   }
 
   function handleBinaryToggle() {

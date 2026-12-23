@@ -113,6 +113,8 @@ export function HabitForm({ habit }: HabitFormProps) {
       graceDays: Number(graceDays) as 0 | 1,
       color,
       icon,
+      // Editing must not clear a reminder configured elsewhere for this habit.
+      reminder: habit?.reminder,
     }
   }
 

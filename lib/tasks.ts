@@ -5,6 +5,7 @@ import {
   formatLocalMonth,
   getWeekStart,
   isValidLocalDate,
+  localDateKeyFromTimestamp,
   todayLocalDate,
 } from "./dates";
 import {
@@ -289,7 +290,7 @@ export function getTaskRecurrenceWindow(
   if (!isRecurringTask(task) || !task.completedAt) {
     return undefined;
   }
-  const localDate = task.completedAt.slice(0, 10);
+  const localDate = localDateKeyFromTimestamp(task.completedAt);
   const rec = task.recurrence as Exclude<TaskRecurrence, { kind: "none" }>;
   if (rec.kind === "daily") {
     return localDate;
@@ -311,7 +312,7 @@ function isCompletedInCurrentWindow(
   if (!rec || rec.kind === "none") {
     return false;
   }
-  const localDate = task.completedAt.slice(0, 10);
+  const localDate = localDateKeyFromTimestamp(task.completedAt);
   if (rec.kind === "daily") {
     return localDate === today;
   }
@@ -385,7 +386,24 @@ export function isTaskCompletedToday(
   if (task.status !== "completed" || !task.completedAt) {
     return false;
   }
-  return task.completedAt.slice(0, 10) === today;
+  return localDateKeyFromTimestamp(task.completedAt) === today;
+}
+
+/**
+ * Whether `task` is outstanding overdue work on `date`: due before that day and
+ * not already finished on an earlier day. A task completed on `date` itself
+ * still counts that day (it was late) and stops counting the next day.
+ */
+export function isTaskOutstandingOverdue(
+  task: Task,
+  date: string = todayLocalDate(),
+): boolean {
+  if (task.status === "archived") return false;
+  if (!isTaskOverdue(task, date)) return false;
+  if (task.status === "completed") {
+    return task.completedAt !== undefined && isTaskCompletedToday(task, date);
+  }
+  return true;
 }
 
 /** Numeric priority rank for ordering: lower is higher priority. */

@@ -5,6 +5,7 @@ import {
   todayLocalDate,
   getLocalWeekday,
   getWeekStart,
+  localDateKeyFromTimestamp,
 } from "../lib/dates";
 import {
   isHabitScheduledForDate,
@@ -1779,7 +1780,9 @@ async function main() {
     assert.equal(dailyDone.status, "completed", "recurring task records a completed status");
     const dailyId = daily.id;
     assert.equal((await getAllTasks()).length, 1, "recurring tasks are a single source record, no duplicates");
-    const dailyDoneDate = dailyDone.completedAt?.slice(0, 10) ?? todayLocalDate();
+    const dailyDoneDate = dailyDone.completedAt
+      ? localDateKeyFromTimestamp(dailyDone.completedAt)
+      : todayLocalDate();
     const dailyNextDayAvailable = isTaskAvailableToday(dailyDone, dailyDoneDate);
     assert.equal(dailyNextDayAvailable, false, "same-day recurring completes are not yet available the same day");
     assert.equal(
@@ -2862,7 +2865,9 @@ async function main() {
   assert.deepEqual(stored, focusSession, "a focus session round-trips intact");
   const all = await getAllFocusSessions();
   assert.equal(all.length, 2, "store keeps all sessions");
-  assert.equal(all[0].id, "fs-2", "getAllFocusSessions returns newest first");
+  // Ordered by end time (09:25 session before the 00:25 one), not key order.
+  assert.equal(all[0].id, "fs-1", "getAllFocusSessions returns newest first");
+  assert.equal(all[1].id, "fs-2", "getAllFocusSessions returns oldest last");
   await clearFocusSessions();
   assert.deepEqual(await getAllFocusSessions(), [], "clearing removes every session");
 
@@ -3078,7 +3083,7 @@ async function main() {
 
   // Duplicate prevention: a fired occurrence is not returned again
   assert.equal(hasReminderFired("nt-h1", "2026-08-15", "20:00"), false, "occurrence not fired initially");
-  markReminderFired("nt-h1", "2026-08-15", "20:00");
+  markReminderFired("nt-h1", "2026-08-15", "20:00", now.getTime());
   assert.equal(hasReminderFired("nt-h1", "2026-08-15", "20:00"), true, "occurrence marked fired");
   assert.equal(getDueReminders([dailyWithReminder], now).length, 0, "a fired occurrence is not duplicated");
 

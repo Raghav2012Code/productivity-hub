@@ -1,5 +1,11 @@
 import type { Habit } from "@/types";
-import { addDays, getWeekStart, isValidLocalDate, todayLocalDate } from "./dates";
+import {
+  addDays,
+  getWeekStart,
+  isValidLocalDate,
+  localDateKeyFromTimestamp,
+  todayLocalDate,
+} from "./dates";
 import { isHabitScheduledForDate } from "./schedule";
 import { getHabitStreakStats, isHabitSuccessfulOnDate } from "./streaks";
 
@@ -76,9 +82,9 @@ export function getHabitTrackingStart(habit: Habit): string {
   return toLocalDateKey(habit.createdAt);
 }
 
-/** The local `YYYY-MM-DD` portion of a stored timestamp. */
+/** The local `YYYY-MM-DD` portion of a stored timestamp, in local time. */
 function toLocalDateKey(value: string): string {
-  return value.slice(0, 10);
+  return localDateKeyFromTimestamp(value);
 }
 
 /**
@@ -174,12 +180,9 @@ export function getHabitTotalSuccessful(
       successfulByWeek.set(weekKey, (successfulByWeek.get(weekKey) ?? 0) + 1);
     }
     let count = 0;
-    for (let week = start; ; week = addDays(week, 7)) {
+    for (let week = start; week <= end; week = addDays(week, 7)) {
       if ((successfulByWeek.get(week) ?? 0) >= quota) {
         count += 1;
-      }
-      if (week === end) {
-        break;
       }
     }
     return count;

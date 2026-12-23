@@ -122,13 +122,13 @@ export function markReminderFired(
   habitId: string,
   date: string,
   time: string,
+  nowMs: number = Date.now(),
 ): void {
   const fired = getFiredReminders();
   fired.add(reminderOccurrenceKey(habitId, date, time));
 
   // Prune stale markers so the set never grows unbounded.
-  const now = Date.now();
-  const cutoff = now - FIRED_RETENTION_MS;
+  const cutoff = nowMs - FIRED_RETENTION_MS;
   const live = new Set<string>();
   for (const key of fired) {
     const datePart = key.split(":")[1];

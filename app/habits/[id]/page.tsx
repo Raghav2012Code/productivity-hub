@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button"
 
 export default function HabitPage() {
   const { id } = useParams<{ id: string }>()
-  const { habit, state } = useHabit(id)
+  const { habit, state, setHabit } = useHabit(id)
 
   if (state === "loading") {
     return (
@@ -66,7 +66,7 @@ export default function HabitPage() {
           Edit habit
         </Button>
       </header>
-      <HabitCompletionCard habit={habit} className="mt-6" />
+      <HabitCompletionCard habit={habit} className="mt-6" onUpdated={setHabit} />
       <HabitHistoryView habit={habit} className="mt-4" />
     </div>
   )

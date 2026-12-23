@@ -7,6 +7,7 @@ import { isHabitSuccessfulOnDate } from "./streaks";
 import {
   isTaskCompletedToday,
   isTaskDueToday,
+  isTaskOutstandingOverdue,
   isTaskOverdue,
 } from "./tasks";
 
@@ -167,7 +168,9 @@ export function getTaskProductivityContribution(
     isTaskCompletedToday(task, date),
   );
   const dueToday = nonArchived.filter((task) => isTaskDueToday(task, date));
-  const overdue = nonArchived.filter((task) => isTaskOverdue(task, date));
+  const overdue = nonArchived.filter((task) =>
+    isTaskOutstandingOverdue(task, date),
+  );
 
   const load = dueToday.length + overdue.length;
   const completedAgainstLoad = completedToday.filter(

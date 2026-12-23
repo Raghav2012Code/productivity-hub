@@ -1,14 +1,15 @@
 import type { FocusSession } from "@/types";
 import { FOCUS_STORE, getDB } from "./client";
 
-/** Returns every recorded focus session, newest first (insertion order reversed). */
+/** Returns every recorded focus session, newest first by end time. */
 export async function getAllFocusSessions(): Promise<FocusSession[]> {
   const db = await getDB();
   const transaction = db.transaction(FOCUS_STORE, "readonly");
   const store = transaction.objectStore(FOCUS_STORE);
   const sessions = await store.getAll();
   await transaction.done;
-  return sessions.reverse();
+  // The store is keyed by random UUID, so key order is arbitrary; sort by time.
+  return sessions.sort((a, b) => b.endTime - a.endTime);
 }
 
 /** Returns a single focus session, or `undefined` when it does not exist. */
